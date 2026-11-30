@@ -1,0 +1,90 @@
+vmType: vz
+disk: 50GiB
+upgradePackages: false
+user:
+  name: keira
+  shell: /bin/bash
+os: Linux
+propagateProxyEnv: true
+networks:
+  - vzNAT: true
+containerd:
+  system: false
+  user: false
+base:
+  - github:lima-vm/lima/templates/_images/ubuntu
+provision:
+  - mode: dependency
+    script: |
+      #!/bin/bash
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y build-essential libncurses-dev zsh unzip openvpn \
+      build-essential pkg-config cmake ninja-build autoconf automake libtool \
+      bison flex gettext clang lldb gdb ltrace valgrind \
+      libssl-dev libffi-dev zlib1g-dev libreadline-dev libsqlite3-dev \
+      libbz2-dev liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
+      socat bind9-dnsutils ldnsutils zip  \
+      rsync p7zip-full
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+
+      kubectl_version=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
+      case "$(uname -m)" in
+        x86_64 | amd64) kubectl_arch=amd64 ;;
+        aarch64 | arm64) kubectl_arch=arm64 ;;
+        *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+      esac
+
+      kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/linux/${kubectl_arch}/kubectl"
+      curl -fL --retry 3 -o /tmp/kubectl "$kubectl_url"
+      curl -fsSL -o /tmp/kubectl.sha256 "${kubectl_url}.sha256"
+      echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum --check
+      install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+      rm -f /tmp/kubectl /tmp/kubectl.sha256
+      kubectl version --client
+  - mode: user
+    file:
+      url: "~/.lima/_scripts/download-tools.sh"
+  - mode: user
+    file:
+      url: "~/.lima/_scripts/install-dotfiles.sh"
+  - mode: user
+    script: |
+      #!/bin/bash
+      # cleanup and set exports
+      rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
+
+      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
+      export NVM_DIR="$HOME/.nvm"
+      . "$NVM_DIR/nvm.sh"
+      . "$HOME/.cargo/env"
+      EOF
+
+      sudo usermod -s /bin/zsh $USER
+# probes:
+#   - mode: readiness
+#     description: tools to be installed
+#     script: |
+#       #!/usr/bin/env bash
+#       set -euo pipefail
+#
+#       export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+#
+#       required_commands=(zsh go rg rustc uv nvim fd starship)
+#       missing_commands=()
+#
+#       for command_name in "${required_commands[@]}"; do
+#           if ! command -v "$command_name" >/dev/null 2>&1; then
+#               missing_commands+=("$command_name")
+#           fi
+#       done
+#
+#       if ((${#missing_commands[@]} > 0)); then
+#           printf 'tools not installed yet: %s\n' "${missing_commands[*]}" >&2
+#           exit 1
+#       fi
+#     hint: |
+#       required tools are not installed yet. See /var/log/cloud-init-output.log.
