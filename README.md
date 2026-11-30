@@ -1,3 +1,3 @@
 # Lima base templates
 
-Terminal Linux VMs on MacOS.
+Terminal Linux VMs for MacOS host.
