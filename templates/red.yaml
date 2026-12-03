@@ -19,7 +19,8 @@ provision:
         libffi-dev \
         python3-dev \
         libjpeg-dev \
-        zlib1g-dev
+        zlib1g-dev \
+        libpcap-dev
   - mode: system
     script: |
       #!/bin/bash
