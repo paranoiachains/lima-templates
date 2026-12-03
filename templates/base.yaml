@@ -21,11 +21,11 @@ provision:
       apt-get update
       apt-get install -y build-essential libncurses-dev zsh unzip openvpn \
       build-essential pkg-config cmake ninja-build autoconf automake libtool \
-      bison flex gettext clang lldb gdb ltrace valgrind \
+      bison flex gettext clang lldb gdb ltrace valgrind python3-dev \
       libssl-dev libffi-dev zlib1g-dev libreadline-dev libsqlite3-dev \
       libbz2-dev liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
-      socat bind9-dnsutils ldnsutils zip  \
-      rsync p7zip-full
+      socat bind9-dnsutils ldnsutils zip rsync p7zip-full
+
   - mode: system
     script: |
       #!/bin/bash
@@ -61,6 +61,7 @@ provision:
       export NVM_DIR="$HOME/.nvm"
       . "$NVM_DIR/nvm.sh"
       . "$HOME/.cargo/env"
+      export PATH="$PATH:$HOME/.r2env/bin"
       EOF
 
       sudo usermod -s /bin/zsh $USER
