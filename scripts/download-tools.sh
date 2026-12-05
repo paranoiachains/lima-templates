@@ -443,6 +443,29 @@ tmux() {
     "$HOME/.local/bin/tmux" -V
 }
 
+kubectl() {
+    kubectl_version=$(curl -fsSL https://dl.k8s.io/release/latest.txt)
+    case "$(uname -m)" in
+    x86_64 | amd64) kubectl_arch=amd64 ;;
+    aarch64 | arm64) kubectl_arch=arm64 ;;
+    *)
+        echo "unsupported architecture: $(uname -m)" >&2
+        exit 1
+        ;;
+    esac
+
+    kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/linux/${kubectl_arch}/kubectl"
+    curl -fL --retry 3 -o /tmp/kubectl "$kubectl_url"
+    curl -fsSL -o /tmp/kubectl.sha256 "${kubectl_url}.sha256"
+    echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum --check
+    install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+    rm -f /tmp/kubectl /tmp/kubectl.sha256
+
+    echo "kubectl installed!"
+    kubectl version --client
+
+}
+
 ripgrep
 rust
 neovim
@@ -452,3 +475,4 @@ uv
 nodejs
 tmux
 starship
+kubectl
