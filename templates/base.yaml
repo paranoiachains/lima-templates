@@ -5,7 +5,7 @@ user:
   name: keira
   shell: /bin/bash
 os: Linux
-propagateProxyEnv: true
+propagateProxyEnv: false
 networks:
   - vzNAT: true
 containerd:
@@ -21,36 +21,24 @@ provision:
       apt-get update
       apt-get install -y build-essential libncurses-dev zsh unzip openvpn \
       build-essential pkg-config cmake ninja-build autoconf automake libtool \
-      bison flex gettext clang lldb gdb ltrace valgrind python3-dev \
-      libssl-dev libffi-dev zlib1g-dev libreadline-dev libsqlite3-dev \
-      libbz2-dev liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
+      bison flex gettext ltrace valgrind python3-dev libssl-dev libffi-dev \
+      zlib1g-dev libreadline-dev libsqlite3-dev libbz2-dev \
+      liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
       socat bind9-dnsutils ldnsutils zip rsync p7zip-full
-
-  - mode: system
-    script: |
-      #!/bin/bash
-      set -euxo pipefail
-
-      kubectl_version=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
-      case "$(uname -m)" in
-        x86_64 | amd64) kubectl_arch=amd64 ;;
-        aarch64 | arm64) kubectl_arch=arm64 ;;
-        *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
-      esac
-
-      kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/linux/${kubectl_arch}/kubectl"
-      curl -fL --retry 3 -o /tmp/kubectl "$kubectl_url"
-      curl -fsSL -o /tmp/kubectl.sha256 "${kubectl_url}.sha256"
-      echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum --check
-      install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
-      rm -f /tmp/kubectl /tmp/kubectl.sha256
-      kubectl version --client
   - mode: user
     file:
-      url: "~/.lima/_scripts/download-tools.sh"
+      url: github:paranoiachains/lima-templates/scripts/download-tools.sh
   - mode: user
     file:
-      url: "~/.lima/_scripts/install-dotfiles.sh"
+      script: |
+        #!/usr/bin/env bash
+        set -eux -o pipefail
+
+        REPO='https://github.com/paranoiachains/dotfiles.git'
+
+        git clone "$REPO" "$HOME/dotfiles"
+
+        "$HOME/dotfiles/load.sh" pull
   - mode: user
     script: |
       #!/bin/bash
@@ -61,7 +49,7 @@ provision:
       export NVM_DIR="$HOME/.nvm"
       . "$NVM_DIR/nvm.sh"
       . "$HOME/.cargo/env"
-      export PATH="$PATH:$HOME/.r2env/bin"
+      export PATH="$PATH:$HOME/go/bin"
       EOF
 
       sudo usermod -s /bin/zsh $USER
