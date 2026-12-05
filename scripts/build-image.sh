@@ -3,7 +3,7 @@ set -euo pipefail
 
 : "${ARCH:=arm64}"
 : "${RELEASE:=resolute}"
-: "${IMAGE_SIZE:=5G}"
+: "${IMAGE_SIZE:=8G}"
 : "${OUT:=dist}"
 : "${WORK:=work}"
 
@@ -14,42 +14,47 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$REPO_ROOT/$OUT"
 WORK_DIR="$REPO_ROOT/$WORK"
 QCOW2="$OUT_DIR/image.qcow2"
+BUILD_EPOCH="$(date +%s)"
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"
 cd "$WORK_DIR"
 
 echo "::group::download ${BASE_IMG}"
 if [[ ! -f "$BASE_IMG" ]]; then
-	curl -fLO --progress-bar "${BASE_URL}/${BASE_IMG}"
+    curl -fLO --progress-bar "${BASE_URL}/${BASE_IMG}"
 fi
 
-# curl -fsSL "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
-# grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
+curl -fsSL "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
+grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
 echo "::endgroup::"
 
 cp "$BASE_IMG" "$OUT_DIR/image.img"
 IMG="$OUT_DIR/image.img"
+qemu-img resize "$IMG" "$IMAGE_SIZE"
 
 ARGS=(
-	-a "$IMG"
+    -a "$IMG"
+    --run-command 'growpart /dev/sda 1'
+    --run-command 'resize2fs /dev/sda1'
 )
 
 if [[ -f "$REPO_ROOT/scripts/download-tools.sh" ]]; then
-	ARGS+=(
-		--mkdir "/opt/provision"
-		--copy-in "$REPO_ROOT/scripts/download-tools.sh:/opt/provision/"
-		--run-command 'rm -f /etc/resolv.conf && printf "nameserver 10.0.2.3\nnameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf && chmod +x /opt/provision/download-tools.sh && /opt/provision/download-tools.sh'
-		--run-command 'rm -rf /opt/provision'
-	)
+    ARGS+=(
+        --mkdir "/opt/provision"
+        --copy-in "$REPO_ROOT/scripts/download-tools.sh:/opt/provision/"
+        --run-command "date -u -s @${BUILD_EPOCH}"
+        --run-command 'export HOME=/root && chmod +x /opt/provision/download-tools.sh && /opt/provision/download-tools.sh'
+        --run-command 'rm -rf /opt/provision'
+    )
 fi
 
 ARGS+=(
-	--run-command 'cloud-init clean --logs --seed'
-	--truncate /etc/machine-id
-	--run-command 'rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*'
-	--run-command 'apt-get -y autoremove --purge && apt-get -y clean'
-	--run-command 'rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*'
-	--run-command 'rm -f /root/.bash_history /home/*/.bash_history /home/*/.ssh/known_hosts'
+    --run-command 'cloud-init clean --logs --seed'
+    --truncate /etc/machine-id
+    --run-command 'rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*'
+    --run-command 'apt-get -y autoremove --purge && apt-get -y clean'
+    --run-command 'rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*'
+    --run-command 'rm -f /root/.bash_history /home/*/.bash_history /home/*/.ssh/known_hosts'
 )
 
 export XDG_RUNTIME_DIR="$(mktemp -d)"

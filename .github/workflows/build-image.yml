@@ -27,7 +27,8 @@ jobs:
           #!/usr/bin/env bash
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-          libguestfs-tools qemu-utils zstd ipxe-qemu linux-image-virtual
+          libguestfs-tools qemu-utils zstd ipxe-qemu linux-image-virtual \
+          isc-dhcp-client
           sudo chmod 0644 /boot/vmlinuz-* || true
           virt-customize --version
 
