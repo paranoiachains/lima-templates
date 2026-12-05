@@ -1,0 +1,69 @@
+name: Build images
+on: [workflow_dispatch, push]
+permissions:
+  contents: write
+  id-token: write
+env:
+  LIBGUESTFS_BACKEND: direct
+  LIBGUESTFS_BACKEND_SETTINGS: force_tcg
+  RELEASE: resolute
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: |
+          #!/usr/bin/env bash
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+          libguestfs-tools qemu-utils zstd ipxe-qemu linux-image-virtual
+          sudo chmod 0644 /boot/vmlinuz-* || true
+          virt-customize --version
+
+      - name: Build image (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          chmod +x scripts/build-image.sh
+          ./scripts/build-image.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-${{ env.RELEASE }}-${{ matrix.arch }}
+          path: |
+            dist/image.qcow2
+            dist/image.img.zst
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Install cosign
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign artifact (keyless)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: cosign sign-blob --yes dist/image.qcow2 > dist/image.qcow2.sig
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/image.qcow2
+            dist/image.img.zst
+            dist/image.qcow2.sig
+            dist/SHA256SUMS
