@@ -1,4 +1,4 @@
-name: Build images
+name: build base image
 on:
   workflow_dispatch:
 permissions:
@@ -21,45 +21,47 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build image (${{ matrix.arch }})
+      - name: build base image (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
           OUT: dist
           WORK: work
         run: |
-          chmod +x scripts/build-image.sh scripts/test-docker.sh
-          ./scripts/test-docker.sh
+          chmod +x scripts/build-image.sh scripts/docker.sh
+          ./scripts/docker.sh
 
-      - name: Fix artifact ownership
+      - name: fix artifact ownership
         run: sudo chown -R "$USER":"$USER" dist work
 
-      - name: Upload artifact
+      - name: upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ubuntu-${{ env.RELEASE }}-${{ matrix.arch }}
           path: |
-            dist/image.qcow2
-            dist/image.img.zst
+            dist/image-base-${{ matrix.arch }}.qcow2
+            dist/image-base-${{ matrix.arch }}.img
+            dist/image-base-${{ matrix.arch }}.img.zst
             dist/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
-      - name: Install cosign
+      - name: install cosign
         uses: sigstore/cosign-installer@v3
 
-      - name: Sign artifact (keyless)
+      - name: sign artifact (keyless)
         run: cosign sign-blob --yes dist/image.qcow2 > dist/image.qcow2.sig
 
-      - name: Publish release
+      - name: publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest build
+          name: latest build
           make_latest: true
           overwrite_files: true
           files: |
-            dist/image.qcow2
-            dist/image.img.zst
-            dist/image.qcow2.sig
+            dist/image-base-${{ matrix.arch }}.qcow2
+            dist/image-base-${{ matrix.arch }}.img
+            dist/image-base-${{ matrix.arch }}.img.zst
+            dist/image-base-${{ matrix.arch }}.qcow2.sig
             dist/SHA256SUMS
