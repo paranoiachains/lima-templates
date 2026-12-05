@@ -29,20 +29,18 @@ provision:
     file:
       url: github:paranoiachains/lima-templates/scripts/download-tools.sh
   - mode: user
-    file:
-      script: |
-        #!/usr/bin/env bash
-        set -eux -o pipefail
+    script: |
+      #!/usr/bin/env bash
+      set -eux -o pipefail
 
-        REPO='https://github.com/paranoiachains/dotfiles.git'
+      REPO='https://github.com/paranoiachains/dotfiles.git'
 
-        git clone "$REPO" "$HOME/dotfiles"
+      git clone "$REPO" "$HOME/dotfiles"
 
-        "$HOME/dotfiles/load.sh" pull
+      "$HOME/dotfiles/load.sh" pull
   - mode: user
     script: |
       #!/bin/bash
-      # cleanup and set exports
       rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
 
       cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
