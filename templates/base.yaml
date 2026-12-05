@@ -46,8 +46,7 @@ provision:
       cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
       export NVM_DIR="$HOME/.nvm"
       . "$NVM_DIR/nvm.sh"
-      . "$HOME/.cargo/env"
-      export PATH="$PATH:$HOME/go/bin"
+      export PATH="$PATH:$HOME/.cargo/bin:$HOME/go/bin"
       EOF
 
       sudo usermod -s /bin/zsh $USER

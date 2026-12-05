@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! command -v wget curl tar jq &>/dev/null; then
-    echo 'required bins are not installed'
-    exit 1
-fi
+for bin in curl tar jq; do
+    if ! command -v "$bin" >/dev/null 2>&1; then
+        echo "required binary not found: $bin" >&2
+        exit 1
+    fi
+done
 
 case "$(uname -s)" in
 Linux) target="unknown-linux-gnu" ;;
@@ -24,8 +26,70 @@ aarch64 | arm64) arch="aarch64" ;;
     ;;
 esac
 
+BIN_DIR="${BIN_DIR:-/usr/local/bin}"
+OPT_DIR="${OPT_DIR:-/opt}"
+CARGO_HOME="${CARGO_HOME:-$OPT_DIR/cargo}"
+RUSTUP_HOME="${RUSTUP_HOME:-$OPT_DIR/rustup}"
+
+if [[ "$(id -u)" -ne 0 ]] && ! command -v sudo >/dev/null 2>&1; then
+    echo "sudo is required to install tools system-wide" >&2
+    exit 1
+fi
+
+as_root() {
+    if [[ "$(id -u)" -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+install_bin() {
+    local src=$1
+    local name=${2:-$(basename "$src")}
+    as_root install -d -m 0755 "$BIN_DIR"
+    as_root install -m 0755 "$src" "$BIN_DIR/$name"
+}
+
+link_bin() {
+    local target=$1
+    local name=${2:-$(basename "$target")}
+    as_root install -d -m 0755 "$BIN_DIR"
+    as_root ln -sfn "$target" "$BIN_DIR/$name"
+}
+
+zsh() {
+    if type -P zsh >/dev/null 2>&1; then
+        echo "zsh already installed"
+        return
+    fi
+
+    echo "installing zsh..."
+
+    case "$target" in
+    unknown-linux-gnu)
+        if ! command -v apt-get >/dev/null 2>&1; then
+            echo "apt-get is required to install zsh" >&2
+            exit 1
+        fi
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zsh
+        ;;
+    apple-darwin)
+        if ! command -v brew >/dev/null 2>&1; then
+            echo "Homebrew is required to install zsh" >&2
+            exit 1
+        fi
+        brew install zsh
+        ;;
+    esac
+
+    echo "zsh installed!"
+    "$(type -P zsh)" --version
+}
+
 ripgrep() {
-    if [[ -f "$HOME/.local/bin/rg" ]]; then
+    if [[ -x "$BIN_DIR/rg" ]]; then
         echo "ripgrep already installed"
         return
     fi
@@ -60,14 +124,13 @@ ripgrep() {
         exit 1
     fi
 
-    mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$rg_binary" "$HOME/.local/bin/rg"
+    install_bin "$rg_binary" rg
     echo "ripgrep installed!"
-    "$HOME/.local/bin/rg" --version
+    "$BIN_DIR/rg" --version
 }
 
 rust() {
-    if [[ -d "$HOME/.cargo" ]]; then
+    if [[ -x "$CARGO_HOME/bin/rustc" ]]; then
         echo "rust already installed"
         return
     fi
@@ -81,11 +144,39 @@ rust() {
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$rustup_init"
     chmod +x "$rustup_init"
 
-    RUSTUP_LOG=error "$rustup_init" -y -q
+    as_root install -d -m 0755 "$RUSTUP_HOME" "$CARGO_HOME"
+    as_root env RUSTUP_HOME="$RUSTUP_HOME" CARGO_HOME="$CARGO_HOME" \
+        RUSTUP_LOG=error "$rustup_init" -y -q --no-modify-path
+
+    toolchain_dir=$(find "$RUSTUP_HOME/toolchains" -mindepth 1 -maxdepth 1 -type d -print -quit)
+    if [[ -z "$toolchain_dir" ]]; then
+        echo "could not find the Rust toolchain" >&2
+        exit 1
+    fi
+
+    for tool_bin in "$toolchain_dir"/bin/*; do
+        [[ -e "$tool_bin" ]] || continue
+        link_bin "$tool_bin"
+    done
+
+    rustup_wrapper="$tmpdir/rustup-wrapper"
+    cat >"$rustup_wrapper" <<EOF
+#!/bin/sh
+export RUSTUP_HOME="$RUSTUP_HOME"
+export CARGO_HOME="$CARGO_HOME"
+exec "$CARGO_HOME/bin/rustup" "\$@"
+EOF
+    chmod +x "$rustup_wrapper"
+    install_bin "$rustup_wrapper" rustup
+
+    as_root rm -rf "$RUSTUP_HOME/downloads" "$RUSTUP_HOME/tmp"
+
+    echo "rust installed!"
+    "$BIN_DIR/rustc" --version
 }
 
 go() {
-    if [[ -f "$HOME/.local/bin/go" ]]; then
+    if [[ -x "$BIN_DIR/go" ]]; then
         echo "go already installed"
         return
     fi
@@ -105,10 +196,10 @@ go() {
 
     suffix="${go_os}-${go_arch}.tar.gz"
     url=$(jq -r --arg version "$version" --arg suffix "$suffix" '
-		[.[] | select(.version == $version) | .files[]
-			| select(.filename | endswith($suffix))
-			| "https://go.dev/dl/" + .filename][0] // empty
-	' <<<"$release_json")
+        [.[] | select(.version == $version) | .files[]
+            | select(.filename | endswith($suffix))
+            | "https://go.dev/dl/" + .filename][0] // empty
+    ' <<<"$release_json")
 
     if [[ -z "$url" ]]; then
         echo "no go asset found for $suffix" >&2
@@ -131,55 +222,20 @@ go() {
         exit 1
     fi
 
-    install_dir="$HOME/.local/opt/$version"
-    mkdir -p "$HOME/.local/bin" "$HOME/.local/opt"
+    install_dir="$OPT_DIR/go/$version"
+    as_root install -d -m 0755 "$(dirname "$install_dir")"
     if [[ ! -d "$install_dir" ]]; then
-        mv "$tmpdir/go" "$install_dir"
+        as_root mv "$tmpdir/go" "$install_dir"
     fi
 
-    ln -sfn "$install_dir/bin/go" "$HOME/.local/bin/go"
-    ln -sfn "$install_dir/bin/gofmt" "$HOME/.local/bin/gofmt"
+    link_bin "$install_dir/bin/go" go
+    link_bin "$install_dir/bin/gofmt" gofmt
     echo "go installed!"
-    "$HOME/.local/bin/go" version
-}
-
-nodejs() {
-    if [[ -d "$HOME/.nvm" ]]; then
-        echo "nvm already installed"
-        return
-    fi
-    release_json=$(curl -fsSL --retry 3 \
-        https://api.github.com/repos/nvm-sh/nvm/releases/latest)
-
-    version=$(jq -r '.tag_name' <<<"$release_json")
-    tmpdir=$(mktemp -d)
-    trap 'rm -rf "$tmpdir"' exit
-
-    echo "installing nvm $version..."
-    install_script="$tmpdir/install.sh"
-
-    curl -fL --retry 3 -o "$install_script" \
-        "https://raw.githubusercontent.com/nvm-sh/nvm/$version/install.sh"
-    if [[ -z "${NVM_DIR:-}" ]]; then
-        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-            NVM_DIR="$XDG_CONFIG_HOME/nvm"
-        else
-            NVM_DIR="$HOME/.nvm"
-        fi
-    fi
-    export NVM_DIR
-
-    SHELL=zsh bash "$install_script"
-    if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
-        echo "could not find nvm.sh after installing nvm" >&2
-        exit 1
-    fi
-
-    echo "nvm installed!"
+    "$BIN_DIR/go" version
 }
 
 neovim() (
-    if [[ -f "$HOME/.local/bin/nvim" ]]; then
+    if [[ -x "$BIN_DIR/nvim" ]]; then
         echo "nvim already installed"
         return
     fi
@@ -245,20 +301,20 @@ neovim() (
     fi
 
     nvim_dir=${nvim_binary%/bin/nvim}
-    install_dir="$HOME/.local/opt/nvim-$version"
+    install_dir="$OPT_DIR/nvim/$version"
 
-    mkdir -p "$HOME/.local/bin" "$HOME/.local/opt" || return 1
+    as_root install -d -m 0755 "$(dirname "$install_dir")" || return 1
     if [[ ! -d "$install_dir" ]]; then
-        mv "$nvim_dir" "$install_dir" || return 1
+        as_root mv "$nvim_dir" "$install_dir" || return 1
     fi
 
-    ln -sfn "$install_dir/bin/nvim" "$HOME/.local/bin/nvim" || return 1
+    link_bin "$install_dir/bin/nvim" nvim || return 1
     echo "nvim installed!"
-    "$HOME/.local/bin/nvim" --version
+    "$BIN_DIR/nvim" --version
 )
 
 fd() {
-    if [[ -f "$HOME/.local/bin/fd" ]]; then
+    if [[ -x "$BIN_DIR/fd" ]]; then
         echo "fd already installed"
         return
     fi
@@ -293,14 +349,13 @@ fd() {
         exit 1
     fi
 
-    mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$fd_binary" "$HOME/.local/bin/fd"
+    install_bin "$fd_binary" fd
     echo "fd installed!"
-    "$HOME/.local/bin/fd" --version
+    "$BIN_DIR/fd" --version
 }
 
 uv() {
-    if [[ -f "$HOME/.local/bin/uv" ]]; then
+    if [[ -x "$BIN_DIR/uv" ]]; then
         echo "uv already installed"
         return
     fi
@@ -336,17 +391,16 @@ uv() {
     fi
 
     uvx_binary=$(find "$tmpdir" -type f -name uvx -print -quit)
-    mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$uv_binary" "$HOME/.local/bin/uv"
+    install_bin "$uv_binary" uv
     if [[ -n "$uvx_binary" ]]; then
-        install -m 0755 "$uvx_binary" "$HOME/.local/bin/uvx"
+        install_bin "$uvx_binary" uvx
     fi
     echo "uv installed!"
-    "$HOME/.local/bin/uv" --version
+    "$BIN_DIR/uv" --version
 }
 
 starship() {
-    if [[ -f "$HOME/.local/bin/starship" ]]; then
+    if [[ -x "$BIN_DIR/starship" ]]; then
         echo "starship already installed"
         return
     fi
@@ -385,14 +439,13 @@ starship() {
         exit 1
     fi
 
-    mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$starship_binary" "$HOME/.local/bin/starship"
+    install_bin "$starship_binary" starship
     echo "starship installed!"
-    "$HOME/.local/bin/starship" --version
+    "$BIN_DIR/starship" --version
 }
 
 tmux() {
-    if [[ -f "$HOME/.local/bin/tmux" ]]; then
+    if [[ -x "$BIN_DIR/tmux" ]]; then
         echo "tmux already installed"
         return
     fi
@@ -437,42 +490,67 @@ tmux() {
         exit 1
     fi
 
-    mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$tmux_binary" "$HOME/.local/bin/tmux"
+    install_bin "$tmux_binary" tmux
     echo "tmux installed!"
-    "$HOME/.local/bin/tmux" -V
+    "$BIN_DIR/tmux" -V
 }
 
 kubectl() {
-    kubectl_version=$(curl -fsSL https://dl.k8s.io/release/latest.txt)
+    kubectl_bin="$BIN_DIR/kubectl"
+
+    if type -P kubectl >/dev/null 2>&1; then
+        echo "kubectl already installed"
+        return
+    fi
+
+    kubectl_version=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
+    case "$(uname -s)" in
+    Linux) kubectl_os=linux ;;
+    Darwin) kubectl_os=darwin ;;
+    *)
+        echo "unsupported OS: $(uname -s)" >&2
+        return 1
+        ;;
+    esac
+
     case "$(uname -m)" in
     x86_64 | amd64) kubectl_arch=amd64 ;;
     aarch64 | arm64) kubectl_arch=arm64 ;;
     *)
         echo "unsupported architecture: $(uname -m)" >&2
-        exit 1
+        return 1
         ;;
     esac
 
-    kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/linux/${kubectl_arch}/kubectl"
-    curl -fL --retry 3 -o /tmp/kubectl "$kubectl_url"
-    curl -fsSL -o /tmp/kubectl.sha256 "${kubectl_url}.sha256"
-    echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum --check
-    install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
-    rm -f /tmp/kubectl /tmp/kubectl.sha256
+    kubectl_url="https://dl.k8s.io/release/${kubectl_version}/bin/${kubectl_os}/${kubectl_arch}/kubectl"
+
+    tmpdir=$(mktemp -d)
+    trap 'rm -rf "$tmpdir"' EXIT
+
+    echo "installing kubectl ${kubectl_version} (${kubectl_arch}, ${kubectl_os})..."
+    curl -fL --retry 3 -o "$tmpdir/kubectl" "$kubectl_url"
+    curl -fsSL -o "$tmpdir/kubectl.sha256" "${kubectl_url}.sha256"
+
+    checksum=$(cat "$tmpdir/kubectl.sha256")
+    if command -v sha256sum >/dev/null 2>&1; then
+        echo "$checksum  $tmpdir/kubectl" | sha256sum --check
+    else
+        echo "$checksum  $tmpdir/kubectl" | shasum -a 256 --check
+    fi
+
+    install_bin "$tmpdir/kubectl" kubectl
 
     echo "kubectl installed!"
-    kubectl version --client
-
+    "$kubectl_bin" version --client
 }
 
+zsh
 ripgrep
 rust
 neovim
 go
 fd
 uv
-nodejs
 tmux
 starship
 kubectl
