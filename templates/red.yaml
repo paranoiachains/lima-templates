@@ -7,20 +7,8 @@ provision:
       export DEBIAN_FRONTEND=noninteractive
       apt-get update
       apt-get install -y \
-        nmap \
-        radare2 \
-        git \
-        default-jre \
-        libxext6 \
-        libxrender1 \
-        libxtst6 \
-        libxi6 \
-        libssl-dev \
-        libffi-dev \
-        python3-dev \
-        libjpeg-dev \
-        zlib1g-dev \
-        libpcap-dev
+        nmap git default-jre libxext6 libxrender1 libxtst6 \
+        libxi6 libssl libffi python3 libjpeg zlib1g libpcap
   - mode: system
     script: |
       #!/bin/bash
@@ -86,6 +74,10 @@ provision:
         fi
 
         install -m 0755 "$pdtm_binary" "$HOME/.local/bin/pdtm"
+
+        cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
+        export PATH="$PATH:$HOME/.pdtm/go/bin"
+        EOF
       fi
 
       pdtm -ia
@@ -154,7 +146,7 @@ provision:
         uv tool install $temp/nxc
       fi
 
-      if ! command -v impacket-secretsdump >/dev/null 2>&1; then
+      if ! command -v secretsdump.py >/dev/null 2>&1; then
         uv --system-certs tool install impacket
       fi
   - mode: user
@@ -197,7 +189,6 @@ provision:
       mkdir -p "$HOME/.local/bin"
       (cd "$tempdir" && go build -o ffuf)
       install -m 0755 "$tempdir/ffuf" "$HOME/.local/bin/ffuf"
-
   - mode: user
     script: |
       #!/usr/bin/env bash
@@ -216,9 +207,11 @@ provision:
 
       [ -d "$HOME/.r2env" ] || r2env init
 
+
+      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
+      export PATH="$PATH:$HOME/.r2env/bin"
+      EOF
+
       if [ ! -x "$HOME/.r2env/versions/radare2@git/bin/r2" ]; then
         r2env add radare2@git
       fi
-
-      r2env use radare2@git
-
