@@ -4,8 +4,6 @@ permissions:
   contents: write
   id-token: write
 env:
-  LIBGUESTFS_BACKEND: direct
-  LIBGUESTFS_BACKEND_SETTINGS: force_tcg
   RELEASE: resolute
 jobs:
   build:
@@ -22,22 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install build tools
-        run: |
-          #!/usr/bin/env bash
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-          libguestfs-tools qemu-utils zstd ipxe-qemu linux-image-virtual \
-          isc-dhcp-client
-          sudo chmod 0644 /boot/vmlinuz-* || true
-          virt-customize --version
-
       - name: Build image (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
+          OUT: dist
+          WORK: work
         run: |
-          chmod +x scripts/build-image.sh
-          ./scripts/build-image.sh
+          chmod +x scripts/build-image.sh scripts/test-docker.sh
+          ./scripts/test-docker.sh
+
+      - name: Fix artifact ownership
+        run: sudo chown -R "$USER":"$USER" dist work
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+: "${ARCH:=arm64}"
+: "${RELEASE:=resolute}"
+: "${OUT:=dist-docker}"
+: "${WORK:=work-docker}"
+: "${IMAGE:=lima-templates-builder}"
+: "${BASE_IMAGE:=ubuntu:24.04}"
+: "${SMP:=2}"
+: "${INSTALL_TOOLS:=1}"
+
+case "$ARCH" in
+amd64 | x86_64) ARCH=amd64 ;;
+arm64 | aarch64) ARCH=arm64 ;;
+*)
+    echo "unsupported ARCH: $ARCH" >&2
+    exit 1
+    ;;
+esac
+
+docker build \
+    --build-arg BASE_IMAGE="$BASE_IMAGE" \
+    -f "$REPO_ROOT/docker/Dockerfile" \
+    -t "$IMAGE" \
+    "$REPO_ROOT"
+
+docker run --rm \
+    -e "ARCH=$ARCH" -e "RELEASE=$RELEASE" -e "OUT=$OUT" -e "WORK=$WORK" \
+    -e "SMP=$SMP" -e "INSTALL_TOOLS=$INSTALL_TOOLS" \
+    -v "$REPO_ROOT:/workspace" \
+    -w /workspace \
+    "$IMAGE" \
+    ./scripts/build-image.sh
