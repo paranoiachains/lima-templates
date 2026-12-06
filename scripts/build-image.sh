@@ -4,6 +4,7 @@ set -euo pipefail
 : "${ARCH:=arm64}"
 : "${RELEASE:=resolute}"
 : "${IMAGE_SIZE:=8G}"
+: "${TYPE:=base}"
 : "${OUT:=dist}"
 : "${WORK:=work}"
 : "${SMP:=2}"
@@ -15,9 +16,9 @@ BASE_IMG="${RELEASE}-server-cloudimg-${ARCH}.img"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$REPO_ROOT/$OUT"
 WORK_DIR="$REPO_ROOT/$WORK"
-QCOW2="$OUT_DIR/image-base-$ARCH.qcow2"
-RAW="$OUT_DIR/image-base-$ARCH.img"
-SRC_IMG="$WORK_DIR/image-base-$ARCH.qcow2"
+QCOW2="$OUT_DIR/image-$TYPE-$ARCH.qcow2"
+RAW="$OUT_DIR/image-$TYPE-$ARCH.img"
+SRC_IMG="$WORK_DIR/image-$TYPE-$ARCH.qcow2"
 BUILD_EPOCH="$(date +%s)"
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"
@@ -45,10 +46,10 @@ ARGS=(
 if [[ "$INSTALL_TOOLS" == "1" && -f "$REPO_ROOT/scripts/download-tools.sh" ]]; then
     ARGS+=(
         --mkdir "/opt/provision"
-        --copy-in "$REPO_ROOT/scripts/download-tools.sh:/opt/provision/"
+        --copy-in "$REPO_ROOT/scripts/download-$TYPE-tools.sh:/opt/provision/"
         --run-command "date -u -s @${BUILD_EPOCH}"
         --run-command 'getent hosts archive.ubuntu.com >/dev/null || { echo "libguestfs appliance cannot resolve DNS"; ip -4 addr; ip route; cat /etc/resolv.conf; exit 1; }'
-        --run-command 'export HOME=/root && chmod +x /opt/provision/download-tools.sh && /opt/provision/download-tools.sh'
+        --run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-tools.sh"
         --run-command 'rm -rf /opt/provision'
     )
 fi
@@ -71,13 +72,13 @@ qemu-img convert -p -O raw "$SRC_IMG" "$RAW"
 qemu-img convert -p -c -O qcow2 "$SRC_IMG" "$QCOW2"
 qemu-img resize "$QCOW2" "$IMAGE_SIZE"
 
-zstd -T0 -3 --long=27 -f "$RAW" -o "$OUT_DIR/image-base-$ARCH.img.zst"
+zstd -T0 -3 --long=27 -f "$RAW" -o "$OUT_DIR/image-$TYPE-$ARCH.img.zst"
 rm -f "$SRC_IMG"
 
 qemu-img info "$RAW" | grep -E 'file format|virtual size|disk size'
 qemu-img info "$QCOW2" | grep -E 'file format|virtual size|disk size'
 
-(cd "$OUT_DIR" && sha256sum "image-base-${ARCH}.img.zst" "image-base-${ARCH}.qcow2" >"SHA256SUMS-${ARCH}")
+(cd "$OUT_DIR" && sha256sum "image-$TYPE-${ARCH}.img.zst" "image-$TYPE-${ARCH}.qcow2" >"SHA256SUMS-${ARCH}")
 
 echo "::group::result"
 ls -lh "$OUT_DIR"

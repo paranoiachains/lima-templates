@@ -1,4 +1,4 @@
-name: build base image
+name: build images
 on:
   workflow_dispatch:
 permissions:
@@ -14,18 +14,27 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+            type: base
           - arch: arm64
             runner: ubuntu-24.04-arm
+            type: base
+          - arch: amd64
+            runner: ubuntu-24.04
+            type: red
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            type: red
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
-      - name: build base image (${{ matrix.arch }})
+      - name: build image (${{ matrix.arch }}, type ${{ matrix.type }})
         env:
           ARCH: ${{ matrix.arch }}
           OUT: dist
           WORK: work
+          TYPE: ${{ matrix.type }}
         run: |
           chmod +x scripts/build-image.sh scripts/docker.sh
           ./scripts/docker.sh
@@ -38,19 +47,19 @@ jobs:
 
       - name: sign artifact (keyless)
         run: |
-          cosign sign-blob --yes dist/image-base-${{ matrix.arch }}.qcow2 > dist/image-base-${{ matrix.arch }}.qcow2.sig
-          cosign sign-blob --yes dist/image-base-${{ matrix.arch }}.img.zst > dist/image-base-${{ matrix.arch }}.img.zst.sig
+          cosign sign-blob --yes dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2 > dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2.sig
+          cosign sign-blob --yes dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst > dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst.sig
 
       - name: upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ubuntu-${{ env.RELEASE }}-${{ matrix.arch }}
           path: |
-            dist/image-base-${{ matrix.arch }}.qcow2
-            dist/image-base-${{ matrix.arch }}.img.zst
-            dist/image-base-${{ matrix.arch }}.qcow2.sig
-            dist/image-base-${{ matrix.arch }}.img.zst.sig
-            dist/SHA256SUMS-${{ matrix.arch }}
+            dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2
+            dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst
+            dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2.sig
+            dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst.sig
+            dist/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

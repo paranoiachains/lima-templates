@@ -61,12 +61,9 @@ link_bin() {
 apt() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y build-essential libncurses-dev unzip openvpn \
-        pkg-config cmake ninja-build autoconf automake libtool \
-        bison flex gettext ltrace valgrind python3-dev libssl-dev libffi-dev \
-        zlib1g-dev libreadline-dev libsqlite3-dev libbz2-dev \
-        liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
-        socat bind9-dnsutils ldnsutils zip rsync p7zip-full
+    apt-get install -y pkg-config cmake ninja-build \
+        python3-dev libssl-dev libffi-dev zlib1g-dev \
+        zip unzip p7zip-full rsync
 }
 
 zsh() {
