@@ -26,12 +26,17 @@ provision:
       git clone "$REPO" "$HOME/dotfiles"
       "$HOME/dotfiles/load.sh" pull
 
-      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
-      export PATH="$PATH:$HOME/.cargo/bin:$HOME/go/bin"
+      mkdir -p $HOME/.go/bin
+
+      cat <<'EOF' > "$HOME/.config/go/env"
+      GOBIN=$HOME/.go/bin
       EOF
-  - mode: user
-    script: |
-      #!/bin/bash
+
+      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
+      . /opt/cargo/env
+      export PATH="$PATH:$HOME/.go/bin"
+      EOF
+
       rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
 # probes:
 #   - mode: readiness
