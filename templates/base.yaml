@@ -11,9 +11,9 @@ containerd:
   system: false
   user: false
 images:
-  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-amd64.img
+  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-amd64.qcow2
     arch: "x86_64"
-  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-arm64.img
+  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-arm64.qcow2
     arch: "aarch64"
 provision:
   - mode: user
