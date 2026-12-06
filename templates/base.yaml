@@ -1,5 +1,5 @@
 vmType: vz
-disk: 50GiB
+disk: 25GiB
 upgradePackages: false
 user:
   shell: /bin/zsh
