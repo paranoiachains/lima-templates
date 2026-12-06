@@ -58,6 +58,17 @@ link_bin() {
     as_root ln -sfn "$target" "$BIN_DIR/$name"
 }
 
+apt() {
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y build-essential libncurses-dev unzip openvpn \
+        pkg-config cmake ninja-build autoconf automake libtool \
+        bison flex gettext ltrace valgrind python3-dev libssl-dev libffi-dev \
+        zlib1g-dev libreadline-dev libsqlite3-dev libbz2-dev \
+        liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
+        socat bind9-dnsutils ldnsutils zip rsync p7zip-full
+}
+
 zsh() {
     if type -P zsh >/dev/null 2>&1; then
         echo "zsh already installed"
@@ -544,6 +555,7 @@ kubectl() {
     "$kubectl_bin" version --client
 }
 
+apt
 zsh
 ripgrep
 rust

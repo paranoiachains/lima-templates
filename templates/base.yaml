@@ -2,8 +2,7 @@ vmType: vz
 disk: 50GiB
 upgradePackages: false
 user:
-  name: keira
-  shell: /bin/bash
+  shell: /bin/zsh
 os: Linux
 propagateProxyEnv: false
 networks:
@@ -11,23 +10,12 @@ networks:
 containerd:
   system: false
   user: false
-base:
-  - github:lima-vm/lima/templates/_images/ubuntu
+images:
+  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-amd64.img
+    arch: "x86_64"
+  - location: https://github.com/paranoiachains/lima-templates/releases/download/latest/image-base-arm64.img
+    arch: "aarch64"
 provision:
-  - mode: dependency
-    script: |
-      #!/bin/bash
-      export DEBIAN_FRONTEND=noninteractive
-      apt-get update
-      apt-get install -y build-essential libncurses-dev zsh unzip openvpn \
-      build-essential pkg-config cmake ninja-build autoconf automake libtool \
-      bison flex gettext ltrace valgrind python3-dev libssl-dev libffi-dev \
-      zlib1g-dev libreadline-dev libsqlite3-dev libbz2-dev \
-      liblzma-dev libncurses-dev tk-dev libgdbm-dev uuid-dev \
-      socat bind9-dnsutils ldnsutils zip rsync p7zip-full
-  - mode: user
-    file:
-      url: github:paranoiachains/lima-templates/scripts/download-tools.sh
   - mode: user
     script: |
       #!/usr/bin/env bash
@@ -36,20 +24,15 @@ provision:
       REPO='https://github.com/paranoiachains/dotfiles.git'
 
       git clone "$REPO" "$HOME/dotfiles"
-
       "$HOME/dotfiles/load.sh" pull
+
+      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
+      export PATH="$PATH:$HOME/.cargo/bin:$HOME/go/bin"
+      EOF
   - mode: user
     script: |
       #!/bin/bash
       rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
-
-      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
-      export NVM_DIR="$HOME/.nvm"
-      . "$NVM_DIR/nvm.sh"
-      export PATH="$PATH:$HOME/.cargo/bin:$HOME/go/bin"
-      EOF
-
-      sudo usermod -s /bin/zsh $USER
 # probes:
 #   - mode: readiness
 #     description: tools to be installed
