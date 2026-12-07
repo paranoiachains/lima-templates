@@ -3,8 +3,11 @@ on:
   workflow_dispatch:
   schedule:
     - cron: 17 3 * * 1
+concurrency:
+  group: build-images
+  cancel-in-progress: false
 permissions:
-  contents: write
+  contents: read
   id-token: write
 env:
   RELEASE: resolute
@@ -58,62 +61,48 @@ jobs:
             done
           done
 
-      - name: upload base artifact (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
-        with:
-          name: ubuntu-${{ env.RELEASE }}-base-${{ matrix.arch }}
-          path: |
-            dist/image-base-${{ matrix.arch }}.qcow2
-            dist/image-base-${{ matrix.arch }}.img.zst
-            dist/image-base-${{ matrix.arch }}.qcow2.sig
-            dist/image-base-${{ matrix.arch }}.img.zst.sig
-            dist/SHA256SUMS-base-${{ matrix.arch }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: stage per-arch checksums
+        run: cp dist/SHA256SUMS "dist/SHA256SUMS-${{ matrix.arch }}"
 
-      - name: upload red artifact (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
-        with:
-          name: ubuntu-${{ env.RELEASE }}-red-${{ matrix.arch }}
-          path: |
-            dist/image-red-${{ matrix.arch }}.qcow2
-            dist/image-red-${{ matrix.arch }}.img.zst
-            dist/image-red-${{ matrix.arch }}.qcow2.sig
-            dist/image-red-${{ matrix.arch }}.img.zst.sig
-            dist/SHA256SUMS-red-${{ matrix.arch }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: upload to r2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL: ${{ vars.AWS_ENDPOINT_URL }}
+          BUCKET: ${{ vars.BUCKET_NAME }}
+        run: |
+          if ! aws --version 2>&1 | grep -q "aws-cli/2"; then
+            curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
+          fi
+          aws s3 cp dist/ "s3://${BUCKET}" \
+            --recursive \
+            --exclude "*" \
+            --include "image-*.qcow2" \
+            --include "image-*.img.zst" \
+            --include "*.sig" \
+            --include "SHA256SUMS-*" \
+            --cache-control "public, max-age=300"
 
-  release:
+  checksums:
     needs: build
     runs-on: ubuntu-24.04
-    strategy:
-      max-parallel: 1
-      matrix:
-        include:
-          - arch: amd64
-            type: base
-          - arch: amd64
-            type: red
-          - arch: arm64
-            type: base
-          - arch: arm64
-            type: red
     steps:
-      - name: download ${{ matrix.type }} ${{ matrix.arch }} artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: ubuntu-${{ env.RELEASE }}-${{ matrix.type }}-${{ matrix.arch }}
-          path: release-assets
-
-      - name: publish ${{ matrix.type }} ${{ matrix.arch }} assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: latest build
-          make_latest: true
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          files: release-assets/*
+      - name: merge checksums
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL: ${{ vars.AWS_ENDPOINT_URL }}
+          BUCKET: ${{ vars.BUCKET_NAME }}
+        run: |
+          if ! aws --version 2>&1 | grep -q "aws-cli/2"; then
+            curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
+          fi
+          aws s3 cp "s3://${BUCKET}/SHA256SUMS-amd64" /tmp/SHA256SUMS-amd64
+          aws s3 cp "s3://${BUCKET}/SHA256SUMS-arm64" /tmp/SHA256SUMS-arm64
+          cat /tmp/SHA256SUMS-amd64 /tmp/SHA256SUMS-arm64 > /tmp/SHA256SUMS
+          aws s3 cp /tmp/SHA256SUMS "s3://${BUCKET}/SHA256SUMS" \
+            --cache-control "public, max-age=300"
+          aws s3 rm "s3://${BUCKET}/SHA256SUMS-amd64"
+          aws s3 rm "s3://${BUCKET}/SHA256SUMS-arm64"

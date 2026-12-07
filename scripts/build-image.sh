@@ -27,59 +27,63 @@ BUILD_EPOCH="$(date +%s)"
 mkdir -p "$OUT_DIR" "$WORK_DIR"
 cd "$WORK_DIR"
 
+if [[ "$TYPE" == "base" ]]; then
+	rm -f "$OUT_DIR/SHA256SUMS"
+fi
+
 if [[ -n "$SOURCE_IMAGE" ]]; then
-    if [[ "$SOURCE_IMAGE" != /* ]]; then
-        SOURCE_IMAGE="$REPO_ROOT/$SOURCE_IMAGE"
-    fi
-    if [[ ! -f "$SOURCE_IMAGE" ]]; then
-        echo "source image not found: $SOURCE_IMAGE" >&2
-        exit 1
-    fi
-    echo "::group::use source image ${SOURCE_IMAGE}"
-    cp "$SOURCE_IMAGE" "$SRC_IMG"
-    echo "::endgroup::"
+	if [[ "$SOURCE_IMAGE" != /* ]]; then
+		SOURCE_IMAGE="$REPO_ROOT/$SOURCE_IMAGE"
+	fi
+	if [[ ! -f "$SOURCE_IMAGE" ]]; then
+		echo "source image not found: $SOURCE_IMAGE" >&2
+		exit 1
+	fi
+	echo "::group::use source image ${SOURCE_IMAGE}"
+	cp "$SOURCE_IMAGE" "$SRC_IMG"
+	echo "::endgroup::"
 else
-    echo "::group::download ${BASE_IMG}"
-    if [[ ! -f "$BASE_IMG" ]]; then
-        curl -fsSLO --retry 3 --retry-delay 2 "${BASE_URL}/${BASE_IMG}"
-    fi
+	echo "::group::download ${BASE_IMG}"
+	if [[ ! -f "$BASE_IMG" ]]; then
+		curl -fsSLO --retry 3 --retry-delay 2 "${BASE_URL}/${BASE_IMG}"
+	fi
 
-    if [[ ! -f SHA256SUMS ]]; then
-        curl -fsSL --retry 3 --retry-delay 2 "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
-    fi
-    grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
-    echo "::endgroup::"
+	if [[ ! -f SHA256SUMS ]]; then
+		curl -fsSL --retry 3 --retry-delay 2 "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
+	fi
+	grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
+	echo "::endgroup::"
 
-    cp "$BASE_IMG" "$SRC_IMG"
+	cp "$BASE_IMG" "$SRC_IMG"
 fi
 
 qemu-img resize "$SRC_IMG" "$IMAGE_SIZE"
 
 ARGS=(
-    -a "$SRC_IMG"
-    --smp "$SMP"
-    --run-command 'growpart /dev/sda 1'
-    --run-command 'resize2fs /dev/sda1'
+	-a "$SRC_IMG"
+	--smp "$SMP"
+	--run-command 'growpart /dev/sda 1'
+	--run-command 'resize2fs /dev/sda1'
 )
 
 if [[ "$INSTALL_TOOLS" == "1" && -f "$TOOL_SCRIPT" ]]; then
-    ARGS+=(
-        --mkdir "/opt/provision"
-        --copy-in "$TOOL_SCRIPT:/opt/provision/"
-        --run-command "date -u -s @${BUILD_EPOCH}"
-        --run-command 'getent hosts archive.ubuntu.com >/dev/null || { echo "libguestfs appliance cannot resolve DNS"; ip -4 addr; ip route; cat /etc/resolv.conf; exit 1; }'
-        --run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-$TYPE-tools.sh"
-        --run-command 'rm -rf /opt/provision'
-    )
+	ARGS+=(
+		--mkdir "/opt/provision"
+		--copy-in "$TOOL_SCRIPT:/opt/provision/"
+		--run-command "date -u -s @${BUILD_EPOCH}"
+		--run-command 'getent hosts archive.ubuntu.com >/dev/null || { echo "libguestfs appliance cannot resolve DNS"; ip -4 addr; ip route; cat /etc/resolv.conf; exit 1; }'
+		--run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-$TYPE-tools.sh"
+		--run-command 'rm -rf /opt/provision'
+	)
 fi
 
 ARGS+=(
-    --run-command 'cloud-init clean --logs --seed'
-    --truncate /etc/machine-id
-    --run-command 'rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*'
-    --run-command 'apt-get -y autoremove --purge && apt-get -y clean'
-    --run-command 'rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*'
-    --run-command 'rm -f /root/.bash_history /home/*/.bash_history /home/*/.ssh/known_hosts'
+	--run-command 'cloud-init clean --logs --seed'
+	--truncate /etc/machine-id
+	--run-command 'rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*'
+	--run-command 'apt-get -y autoremove --purge && apt-get -y clean'
+	--run-command 'rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*'
+	--run-command 'rm -f /root/.bash_history /home/*/.bash_history /home/*/.ssh/known_hosts'
 )
 
 export XDG_RUNTIME_DIR="$(mktemp -d)"
@@ -98,15 +102,15 @@ qemu-img info "$RAW" | grep -E 'file format|virtual size|disk size'
 qemu-img info "$QCOW2" | grep -E 'file format|virtual size|disk size'
 
 if [[ "$KEEP_RAW" != "1" ]]; then
-    rm -f "$RAW"
+	rm -f "$RAW"
 fi
 
 (
-    cd "$OUT_DIR"
-    sha256sum "image-$TYPE-${ARCH}.img.zst" "image-$TYPE-${ARCH}.qcow2" >"SHA256SUMS-${TYPE}-${ARCH}"
+	cd "$OUT_DIR"
+	sha256sum "image-$TYPE-${ARCH}.img.zst" "image-$TYPE-${ARCH}.qcow2" >>"SHA256SUMS"
 )
 
 echo "::group::result"
 ls -lh "$OUT_DIR"
-cat "$OUT_DIR/SHA256SUMS-${TYPE}-${ARCH}"
+cat "$OUT_DIR/SHA256SUMS"
 echo "::endgroup::"
