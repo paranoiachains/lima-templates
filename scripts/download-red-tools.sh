@@ -117,29 +117,29 @@ kubectl() {
 }
 
 burp_suite() {
-    if [[ ! -d /opt/burpsuite ]]; then
-        case "$(uname -m)" in
-        x86_64 | amd64) burp_type=linux ;;
-        aarch64 | arm64) burp_type=linuxarm64 ;;
-        *)
-            echo "unsupported architecture: $(uname -m)" >&2
-            exit 1
-            ;;
-        esac
-
-        tmpdir=$(mktemp -d)
-        trap 'rm -rf "$tmpdir"' EXIT
-
-        curl -fL --retry 3 -o "$tmpdir/burp-installer.sh" \
-            "https://portswigger.net/burp/releases/download?product=desktop&type=${burp_type}"
-        chmod +x "$tmpdir/burp-installer.sh"
-        "$tmpdir/burp-installer.sh" -q -dir /opt/burpsuite -overwrite
+    if [[ -f /opt/burpsuite/burp.jar ]]; then
+        echo "burpsuite already installed"
+        return
     fi
 
-    burp_launcher=$(find /opt/burpsuite -maxdepth 1 -type f -perm -u+x -name 'BurpSuite*' -print -quit)
-    if [[ -n "$burp_launcher" ]]; then
-        link_bin $burp_launcher
-    fi
+    as_root install -d -m 0755 /opt/burpsuite
+
+    tmpdir=$(mktemp -d)
+    trap 'rm -rf "$tmpdir"' EXIT
+
+    echo "installing burpsuite jar..."
+    curl -fL --retry 3 -o "$tmpdir/burp.jar" \
+        "https://portswigger.net/burp/releases/download?product=desktop&type=jar"
+    as_root install -m 0644 "$tmpdir/burp.jar" /opt/burpsuite/burp.jar
+
+    cat >"$tmpdir/burpsuite" <<'EOF'
+#!/bin/sh
+exec java -jar /opt/burpsuite/burp.jar "$@"
+EOF
+    chmod 0755 "$tmpdir/burpsuite"
+    as_root install -m 0755 "$tmpdir/burpsuite" /usr/local/bin/burpsuite
+
+    echo "burpsuite installed!"
 }
 
 freerdp() {
