@@ -74,7 +74,7 @@ if [[ "$INSTALL_TOOLS" == "1" && -f "$TOOL_SCRIPT" ]]; then
 		GITHUB_ENV_FILE="$WORK_DIR/github-token.env"
 		printf 'export GITHUB_TOKEN=%q\n' "$GITHUB_TOKEN" >"$GITHUB_ENV_FILE"
 		chmod 600 "$GITHUB_ENV_FILE"
-		TOKEN_ARGS=(--copy-in "$GITHUB_ENV_FILE:/opt/provision/github-token.env")
+		TOKEN_ARGS=(--copy-in "$GITHUB_ENV_FILE:/opt/provision/")
 	fi
 
 	ARGS+=(
