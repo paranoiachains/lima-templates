@@ -143,11 +143,11 @@ EOF
 }
 
 freerdp() {
-    sudo apt-get update && sudo apt-get install freerdp-x11
+    sudo apt-get update && sudo apt-get install -y freerdp-x11
 }
 
 openvpn() {
-    sudo apt-get update && sudo apt-get install openvpn
+    sudo apt-get update && sudo apt-get install -y openvpn
 }
 
 pdtm() {
@@ -338,3 +338,4 @@ nxc
 impacket
 radare2
 seclists
+ldap-utils
