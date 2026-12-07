@@ -11,6 +11,7 @@ set -euo pipefail
 : "${INSTALL_TOOLS:=1}"
 : "${SOURCE_IMAGE:=}"
 : "${KEEP_RAW:=0}"
+: "${GITHUB_TOKEN:=}"
 
 BASE_URL="https://cloud-images.ubuntu.com/${RELEASE}/current"
 BASE_IMG="${RELEASE}-server-cloudimg-${ARCH}.img"
@@ -23,6 +24,7 @@ RAW="$OUT_DIR/image-$TYPE-$ARCH.img"
 SRC_IMG="$WORK_DIR/image-$TYPE-$ARCH.qcow2"
 TOOL_SCRIPT="$REPO_ROOT/scripts/download-$TYPE-tools.sh"
 BUILD_EPOCH="$(date +%s)"
+GITHUB_ENV_FILE=""
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"
 cd "$WORK_DIR"
@@ -67,12 +69,21 @@ ARGS=(
 )
 
 if [[ "$INSTALL_TOOLS" == "1" && -f "$TOOL_SCRIPT" ]]; then
+	TOKEN_ARGS=()
+	if [[ -n "$GITHUB_TOKEN" ]]; then
+		GITHUB_ENV_FILE="$WORK_DIR/github-token.env"
+		printf 'export GITHUB_TOKEN=%q\n' "$GITHUB_TOKEN" >"$GITHUB_ENV_FILE"
+		chmod 600 "$GITHUB_ENV_FILE"
+		TOKEN_ARGS=(--copy-in "$GITHUB_ENV_FILE:/opt/provision/github-token.env")
+	fi
+
 	ARGS+=(
 		--mkdir "/opt/provision"
 		--copy-in "$TOOL_SCRIPT:/opt/provision/"
+		"${TOKEN_ARGS[@]}"
 		--run-command "date -u -s @${BUILD_EPOCH}"
 		--run-command 'getent hosts archive.ubuntu.com >/dev/null || { echo "libguestfs appliance cannot resolve DNS"; ip -4 addr; ip route; cat /etc/resolv.conf; exit 1; }'
-		--run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-$TYPE-tools.sh"
+		--run-command "if [ -f /opt/provision/github-token.env ]; then . /opt/provision/github-token.env; fi; export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-$TYPE-tools.sh"
 		--run-command 'rm -rf /opt/provision'
 	)
 fi
@@ -87,7 +98,7 @@ ARGS+=(
 )
 
 export XDG_RUNTIME_DIR="$(mktemp -d)"
-trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
+trap 'rm -rf "$XDG_RUNTIME_DIR"; [ -n "$GITHUB_ENV_FILE" ] && rm -f "$GITHUB_ENV_FILE"' EXIT
 
 virt-customize "${ARGS[@]}"
 

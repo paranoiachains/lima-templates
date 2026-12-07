@@ -58,6 +58,16 @@ link_bin() {
     as_root ln -sfn "$target" "$BIN_DIR/$name"
 }
 
+gh_curl() {
+    local args=(-fsSL --retry 3 --retry-delay 2
+        -H "Accept: application/vnd.github+json"
+        -H "X-GitHub-Api-Version: 2022-11-28")
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    curl "${args[@]}" "$@"
+}
+
 apt() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
@@ -102,7 +112,7 @@ ripgrep() {
         return
     fi
 
-    release_json=$(curl -fsSL \
+    release_json=$(gh_curl \
         https://api.github.com/repos/BurntSushi/ripgrep/releases/latest)
 
     version=$(jq -r '.tag_name' <<<"$release_json")
@@ -269,7 +279,7 @@ neovim() (
         ;;
     esac
 
-    release_json=$(curl -fsSL --retry 3 \
+    release_json=$(gh_curl \
         https://api.github.com/repos/neovim/neovim/releases/tags/nightly) || return 1
 
     version=$(jq -er '
@@ -327,7 +337,7 @@ fd() {
         return
     fi
 
-    release_json=$(curl -fsSL \
+    release_json=$(gh_curl \
         https://api.github.com/repos/sharkdp/fd/releases/latest)
 
     version=$(jq -r '.tag_name' <<<"$release_json")
@@ -368,7 +378,7 @@ uv() {
         return
     fi
 
-    release_json=$(curl -fsSL \
+    release_json=$(gh_curl \
         https://api.github.com/repos/astral-sh/uv/releases/latest)
 
     version=$(jq -r '.tag_name' <<<"$release_json")
@@ -413,7 +423,7 @@ starship() {
         return
     fi
 
-    release_json=$(curl -fsSL \
+    release_json=$(gh_curl \
         https://api.github.com/repos/starship/starship/releases/latest)
 
     version=$(jq -r '.tag_name' <<<"$release_json")
@@ -458,7 +468,7 @@ tmux() {
         return
     fi
 
-    release_json=$(curl -fsSL \
+    release_json=$(gh_curl \
         https://api.github.com/repos/tmux/tmux-builds/releases/latest)
 
     version=$(jq -r '.tag_name | sub("^v"; "")' <<<"$release_json")

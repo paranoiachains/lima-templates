@@ -33,6 +33,7 @@ jobs:
           IMAGE_SIZE: 8G
           OUT: dist
           WORK: work
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           chmod +x scripts/build-image.sh scripts/docker.sh
           ./scripts/docker.sh
@@ -45,6 +46,7 @@ jobs:
           OUT: dist
           WORK: work
           SOURCE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: ./scripts/docker.sh
 
       - name: fix artifact ownership

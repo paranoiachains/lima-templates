@@ -59,6 +59,16 @@ link_bin() {
     as_root ln -sfn "$target" "$BIN_DIR/$name"
 }
 
+gh_curl() {
+    local args=(-fsSL --retry 3 --retry-delay 2
+        -H "Accept: application/vnd.github+json"
+        -H "X-GitHub-Api-Version: 2022-11-28")
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    curl "${args[@]}" "$@"
+}
+
 apt() {
     apt-get update
     apt-get install -y \
@@ -155,7 +165,7 @@ pdtm() {
     mkdir -p "$HOME/.local/bin"
 
     if ! command -v pdtm >/dev/null 2>&1; then
-        release_json=$(curl -fsSL \
+        release_json=$(gh_curl \
             https://api.github.com/repos/projectdiscovery/pdtm/releases/latest)
 
         version=$(jq -r '.tag_name | sub("^v"; "")' <<<"$release_json")
@@ -226,7 +236,7 @@ ffuf() {
 
 feroxbuster() {
     if ! command -v feroxbuster >/dev/null 2>&1; then
-        release_json=$(curl -fsSL \
+        release_json=$(gh_curl \
             https://api.github.com/repos/epi052/feroxbuster/releases/latest)
 
         case "$(uname -m)" in
