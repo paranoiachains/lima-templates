@@ -9,6 +9,8 @@ set -euo pipefail
 : "${WORK:=work}"
 : "${SMP:=2}"
 : "${INSTALL_TOOLS:=1}"
+: "${SOURCE_IMAGE:=}"
+: "${KEEP_RAW:=0}"
 
 BASE_URL="https://cloud-images.ubuntu.com/${RELEASE}/current"
 BASE_IMG="${RELEASE}-server-cloudimg-${ARCH}.img"
@@ -19,21 +21,38 @@ WORK_DIR="$REPO_ROOT/$WORK"
 QCOW2="$OUT_DIR/image-$TYPE-$ARCH.qcow2"
 RAW="$OUT_DIR/image-$TYPE-$ARCH.img"
 SRC_IMG="$WORK_DIR/image-$TYPE-$ARCH.qcow2"
+TOOL_SCRIPT="$REPO_ROOT/scripts/download-$TYPE-tools.sh"
 BUILD_EPOCH="$(date +%s)"
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"
 cd "$WORK_DIR"
 
-echo "::group::download ${BASE_IMG}"
-if [[ ! -f "$BASE_IMG" ]]; then
-    curl -fsSLO "${BASE_URL}/${BASE_IMG}"
+if [[ -n "$SOURCE_IMAGE" ]]; then
+    if [[ "$SOURCE_IMAGE" != /* ]]; then
+        SOURCE_IMAGE="$REPO_ROOT/$SOURCE_IMAGE"
+    fi
+    if [[ ! -f "$SOURCE_IMAGE" ]]; then
+        echo "source image not found: $SOURCE_IMAGE" >&2
+        exit 1
+    fi
+    echo "::group::use source image ${SOURCE_IMAGE}"
+    cp "$SOURCE_IMAGE" "$SRC_IMG"
+    echo "::endgroup::"
+else
+    echo "::group::download ${BASE_IMG}"
+    if [[ ! -f "$BASE_IMG" ]]; then
+        curl -fsSLO --retry 3 --retry-delay 2 "${BASE_URL}/${BASE_IMG}"
+    fi
+
+    if [[ ! -f SHA256SUMS ]]; then
+        curl -fsSL --retry 3 --retry-delay 2 "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
+    fi
+    grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
+    echo "::endgroup::"
+
+    cp "$BASE_IMG" "$SRC_IMG"
 fi
 
-curl -fsSL "${BASE_URL}/SHA256SUMS" -o SHA256SUMS
-grep "$BASE_IMG" SHA256SUMS | sha256sum -c -
-echo "::endgroup::"
-
-cp "$BASE_IMG" "$SRC_IMG"
 qemu-img resize "$SRC_IMG" "$IMAGE_SIZE"
 
 ARGS=(
@@ -43,13 +62,13 @@ ARGS=(
     --run-command 'resize2fs /dev/sda1'
 )
 
-if [[ "$INSTALL_TOOLS" == "1" && -f "$REPO_ROOT/scripts/download-tools.sh" ]]; then
+if [[ "$INSTALL_TOOLS" == "1" && -f "$TOOL_SCRIPT" ]]; then
     ARGS+=(
         --mkdir "/opt/provision"
-        --copy-in "$REPO_ROOT/scripts/download-$TYPE-tools.sh:/opt/provision/"
+        --copy-in "$TOOL_SCRIPT:/opt/provision/"
         --run-command "date -u -s @${BUILD_EPOCH}"
         --run-command 'getent hosts archive.ubuntu.com >/dev/null || { echo "libguestfs appliance cannot resolve DNS"; ip -4 addr; ip route; cat /etc/resolv.conf; exit 1; }'
-        --run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-tools.sh"
+        --run-command "export HOME=/root && chmod +x /opt/provision/download-$TYPE-tools.sh && /opt/provision/download-$TYPE-tools.sh"
         --run-command 'rm -rf /opt/provision'
     )
 fi
@@ -78,9 +97,16 @@ rm -f "$SRC_IMG"
 qemu-img info "$RAW" | grep -E 'file format|virtual size|disk size'
 qemu-img info "$QCOW2" | grep -E 'file format|virtual size|disk size'
 
-(cd "$OUT_DIR" && sha256sum "image-$TYPE-${ARCH}.img.zst" "image-$TYPE-${ARCH}.qcow2" >"SHA256SUMS-${ARCH}")
+if [[ "$KEEP_RAW" != "1" ]]; then
+    rm -f "$RAW"
+fi
+
+(
+    cd "$OUT_DIR"
+    sha256sum "image-$TYPE-${ARCH}.img.zst" "image-$TYPE-${ARCH}.qcow2" >"SHA256SUMS-${TYPE}-${ARCH}"
+)
 
 echo "::group::result"
 ls -lh "$OUT_DIR"
-cat "$OUT_DIR/SHA256SUMS-${ARCH}"
+cat "$OUT_DIR/SHA256SUMS-${TYPE}-${ARCH}"
 echo "::endgroup::"

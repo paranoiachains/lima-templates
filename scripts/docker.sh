@@ -11,6 +11,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${BASE_IMAGE:=ubuntu:24.04}"
 : "${SMP:=2}"
 : "${INSTALL_TOOLS:=1}"
+: "${TYPE:=base}"
+: "${IMAGE_SIZE:=8G}"
+: "${SOURCE_IMAGE:=}"
+: "${KEEP_RAW:=0}"
 
 case "$ARCH" in
 amd64 | x86_64) ARCH=amd64 ;;
@@ -30,6 +34,8 @@ docker build \
 docker run --rm \
     -e "ARCH=$ARCH" -e "RELEASE=$RELEASE" -e "OUT=$OUT" -e "WORK=$WORK" \
     -e "SMP=$SMP" -e "INSTALL_TOOLS=$INSTALL_TOOLS" \
+    -e "TYPE=$TYPE" -e "IMAGE_SIZE=$IMAGE_SIZE" \
+    -e "SOURCE_IMAGE=$SOURCE_IMAGE" -e "KEEP_RAW=$KEEP_RAW" \
     -v "$REPO_ROOT:/workspace" \
     -w /workspace \
     "$IMAGE" \

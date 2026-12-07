@@ -2,6 +2,7 @@
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 for bin in curl tar jq; do
     if ! command -v "$bin" >/dev/null 2>&1; then
@@ -62,8 +63,8 @@ apt() {
     apt-get update
     apt-get install -y \
         nmap git default-jre libxext6 libxrender1 libxtst6 \
-        libxi6 libssl libffi python3 libjpeg zlib1g libpcap \
-        socat bind9-dnsutils ltrace valgrind tk-dev libgdbm-dev uuid-dev gettext
+        libxi6 python3 socat bind9-dnsutils ltrace valgrind \
+        tk-dev libgdbm-dev uuid-dev gettext
 }
 
 kubectl() {
@@ -189,6 +190,7 @@ pdtm() {
 
         install_bin "$pdtm_binary"
 
+        mkdir -p "$HOME/.config/zsh"
         echo 'export PATH="$PATH:$HOME/.pdtm/go/bin"' >>"$HOME/.config/zsh/exports.zsh"
 
         pdtm -ia
@@ -313,6 +315,7 @@ radare2() {
 
     [ -d "$HOME/.r2env" ] || r2env init
 
+    mkdir -p "$HOME/.config/zsh"
     echo 'export PATH="$PATH:$HOME/.r2env/bin"' >>"$HOME/.config/zsh/exports.zsh"
 
     if [ ! -x "$HOME/.r2env/versions/radare2@git/bin/r2" ]; then

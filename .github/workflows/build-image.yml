@@ -16,30 +16,33 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            type: base
           - arch: arm64
             runner: ubuntu-24.04-arm
-            type: base
-          - arch: amd64
-            runner: ubuntu-24.04
-            type: red
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            type: red
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 
-      - name: build image (${{ matrix.arch }}, type ${{ matrix.type }})
+      - name: build base image (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
+          TYPE: base
+          IMAGE_SIZE: 8G
           OUT: dist
           WORK: work
-          TYPE: ${{ matrix.type }}
         run: |
           chmod +x scripts/build-image.sh scripts/docker.sh
           ./scripts/docker.sh
+
+      - name: build red image (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+          TYPE: red
+          IMAGE_SIZE: 16G
+          OUT: dist
+          WORK: work
+          SOURCE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
+        run: ./scripts/docker.sh
 
       - name: fix artifact ownership
         run: sudo chown -R "$USER":"$USER" dist work
@@ -47,21 +50,38 @@ jobs:
       - name: install cosign
         uses: sigstore/cosign-installer@v3
 
-      - name: sign artifact (keyless)
+      - name: sign artifacts (keyless)
         run: |
-          cosign sign-blob --yes dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2 > dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2.sig
-          cosign sign-blob --yes dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst > dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst.sig
+          for type in base red; do
+            for ext in qcow2 img.zst; do
+              cosign sign-blob --yes "dist/image-$type-${{ matrix.arch }}.$ext" > "dist/image-$type-${{ matrix.arch }}.$ext.sig"
+            done
+          done
 
-      - name: upload artifact
+      - name: upload base artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: ubuntu-${{ env.RELEASE }}-${{ matrix.arch }}
+          name: ubuntu-${{ env.RELEASE }}-base-${{ matrix.arch }}
           path: |
-            dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2
-            dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst
-            dist/image-${{ matrix.type }}-${{ matrix.arch }}.qcow2.sig
-            dist/image-${{ matrix.type }}-${{ matrix.arch }}.img.zst.sig
-            dist/SHA256SUMS
+            dist/image-base-${{ matrix.arch }}.qcow2
+            dist/image-base-${{ matrix.arch }}.img.zst
+            dist/image-base-${{ matrix.arch }}.qcow2.sig
+            dist/image-base-${{ matrix.arch }}.img.zst.sig
+            dist/SHA256SUMS-base-${{ matrix.arch }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: upload red artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-${{ env.RELEASE }}-red-${{ matrix.arch }}
+          path: |
+            dist/image-red-${{ matrix.arch }}.qcow2
+            dist/image-red-${{ matrix.arch }}.img.zst
+            dist/image-red-${{ matrix.arch }}.qcow2.sig
+            dist/image-red-${{ matrix.arch }}.img.zst.sig
+            dist/SHA256SUMS-red-${{ matrix.arch }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -69,14 +89,26 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-24.04
+    strategy:
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: amd64
+            type: base
+          - arch: amd64
+            type: red
+          - arch: arm64
+            type: base
+          - arch: arm64
+            type: red
     steps:
-      - name: download amd64 artifacts
+      - name: download ${{ matrix.type }} ${{ matrix.arch }} artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ubuntu-${{ env.RELEASE }}-amd64
-          path: release-assets-amd64
+          name: ubuntu-${{ env.RELEASE }}-${{ matrix.type }}-${{ matrix.arch }}
+          path: release-assets
 
-      - name: publish amd64 assets
+      - name: publish ${{ matrix.type }} ${{ matrix.arch }} assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -84,23 +116,4 @@ jobs:
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
-          files: release-assets-amd64/*
-
-      - name: clean up amd64 assets
-        run: rm -rf release-assets-amd64
-
-      - name: download arm64 artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: ubuntu-${{ env.RELEASE }}-arm64
-          path: release-assets-arm64
-
-      - name: publish arm64 assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: latest build
-          make_latest: true
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          files: release-assets-arm64/*
+          files: release-assets/*
