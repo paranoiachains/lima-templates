@@ -183,6 +183,7 @@ ldap-utils() {
 
 pdtm() {
     export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+    export PATH="$HOME/.pdtm/go/bin:$PATH"
     export SHELL="${SHELL:-/bin/bash}"
     mkdir -p "$HOME/.local/bin"
 
@@ -224,11 +225,11 @@ pdtm() {
         install_bin "$pdtm_binary"
     fi
 
-    if [[ "$(id -u)" -eq 0 ]]; then
-        "$BIN_DIR/pdtm" -ia -bp "$BIN_DIR"
-    else
-        sudo -E "$BIN_DIR/pdtm" -ia -bp "$BIN_DIR"
-    fi
+    mkdir -p "$HOME/.config/zsh"
+    grep -qF '.pdtm/go/bin' "$HOME/.config/zsh/exports.zsh" 2>/dev/null ||
+        echo 'export PATH="$PATH:$HOME/.pdtm/go/bin"' >>"$HOME/.config/zsh/exports.zsh"
+
+    "$BIN_DIR/pdtm" -ia
 }
 
 ffuf() {
