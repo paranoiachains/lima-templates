@@ -2,6 +2,7 @@
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 for bin in curl tar jq; do
@@ -60,7 +61,8 @@ link_bin() {
 }
 
 gh_curl() {
-    local args=(-fsSL --retry 3 --retry-delay 2
+    local args=(-fsSL --http1.1 --connect-timeout 20
+        --retry 10 --retry-delay 3 --retry-all-errors
         -H "Accept: application/vnd.github+json"
         -H "X-GitHub-Api-Version: 2022-11-28")
     if [[ -n "${GITHUB_TOKEN:-}" ]]; then
@@ -110,8 +112,10 @@ kubectl() {
     trap 'rm -rf "$tmpdir"' EXIT
 
     echo "installing kubectl ${kubectl_version} (${kubectl_arch}, ${kubectl_os})..."
-    curl -fL --retry 3 -o "$tmpdir/kubectl" "$kubectl_url"
-    curl -fsSL -o "$tmpdir/kubectl.sha256" "${kubectl_url}.sha256"
+    curl -fL --http1.1 --connect-timeout 20 --retry 10 \
+        --retry-delay 3 --retry-all-errors -o "$tmpdir/kubectl" "$kubectl_url"
+    curl -fsSL --http1.1 --connect-timeout 20 --retry 10 \
+        --retry-delay 3 --retry-all-errors -o "$tmpdir/kubectl.sha256" "${kubectl_url}.sha256"
 
     checksum=$(cat "$tmpdir/kubectl.sha256")
     if command -v sha256sum >/dev/null 2>&1; then
@@ -127,6 +131,11 @@ kubectl() {
 }
 
 burp_suite() {
+    if ! command -v java >/dev/null 2>&1; then
+        as_root apt-get update
+        as_root apt-get install -y openjdk-21-jre
+    fi
+
     if [[ -f /opt/burpsuite/burp.jar ]]; then
         echo "burpsuite already installed"
         return
@@ -137,14 +146,22 @@ burp_suite() {
     tmpdir=$(mktemp -d)
     trap 'rm -rf "$tmpdir"' EXIT
 
-    echo "installing burpsuite jar..."
-    curl -fL --retry 3 -o "$tmpdir/burp.jar" \
-        "https://portswigger.net/burp/releases/download?product=desktop&type=jar"
-    as_root install -m 0644 "$tmpdir/burp.jar" /opt/burpsuite/burp.jar
+    if [[ -f /opt/provision/burp.jar ]]; then
+        echo "using cached burpsuite jar from /opt/provision..."
+        jar=/opt/provision/burp.jar
+    else
+        echo "installing burpsuite jar..."
+        jar="$tmpdir/burp.jar"
+        curl -fL --http1.1 --retry 10 --retry-delay 3 --retry-all-errors \
+            -o "$jar" \
+            "https://portswigger.net/burp/releases/download?product=desktop&type=jar"
+    fi
+    as_root install -m 0644 "$jar" /opt/burpsuite/burp.jar
 
     cat >"$tmpdir/burpsuite" <<'EOF'
 #!/bin/sh
-exec java -jar /opt/burpsuite/burp.jar "$@"
+export _JAVA_AWT_WM_NONREPARENTING=1
+exec java -Dsun.java2d.uiScale=2 -jar /opt/burpsuite/burp.jar "$@"
 EOF
     chmod 0755 "$tmpdir/burpsuite"
     as_root install -m 0755 "$tmpdir/burpsuite" /usr/local/bin/burpsuite
@@ -153,18 +170,23 @@ EOF
 }
 
 freerdp() {
-    sudo apt-get update && sudo apt-get install -y freerdp-x11
+    as_root apt-get update && as_root apt-get install -y freerdp-x11
 }
 
 openvpn() {
-    sudo apt-get update && sudo apt-get install -y openvpn
+    as_root apt-get update && as_root apt-get install -y openvpn
+}
+
+ldap-utils() {
+    as_root apt-get update && as_root apt-get install -y ldap-utils
 }
 
 pdtm() {
     export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+    export SHELL="${SHELL:-/bin/bash}"
     mkdir -p "$HOME/.local/bin"
 
-    if ! command -v pdtm >/dev/null 2>&1; then
+    if ! type -P pdtm >/dev/null 2>&1; then
         release_json=$(gh_curl \
             https://api.github.com/repos/projectdiscovery/pdtm/releases/latest)
 
@@ -189,7 +211,8 @@ pdtm() {
         tmpdir=$(mktemp -d)
         trap 'rm -rf "$tmpdir"' EXIT
 
-        curl -fL --retry 3 -o "$tmpdir/pdtm.zip" "$url"
+        curl -fL --http1.1 --connect-timeout 20 --retry 10 \
+            --retry-delay 3 --retry-all-errors -o "$tmpdir/pdtm.zip" "$url"
         unzip -q "$tmpdir/pdtm.zip" -d "$tmpdir"
 
         pdtm_binary=$(find "$tmpdir" -type f -name pdtm -print -quit)
@@ -199,11 +222,12 @@ pdtm() {
         fi
 
         install_bin "$pdtm_binary"
+    fi
 
-        mkdir -p "$HOME/.config/zsh"
-        echo 'export PATH="$PATH:$HOME/.pdtm/go/bin"' >>"$HOME/.config/zsh/exports.zsh"
-
-        pdtm -ia
+    if [[ "$(id -u)" -eq 0 ]]; then
+        "$BIN_DIR/pdtm" -ia -bp "$BIN_DIR"
+    else
+        sudo -E "$BIN_DIR/pdtm" -ia -bp "$BIN_DIR"
     fi
 }
 
@@ -212,7 +236,7 @@ ffuf() {
 
     if ! command -v go >/dev/null 2>&1; then
         echo "go isn't installed, skipping ffuf..." >&2
-        exit 0
+        return 0
     fi
 
     tempdir="$(mktemp -d)"
@@ -231,11 +255,11 @@ ffuf() {
     (cd "$tempdir" && go build -o ffuf)
     install_bin "$tempdir/ffuf"
 
-    ffuf -V
+    "$BIN_DIR/ffuf" -V
 }
 
 feroxbuster() {
-    if ! command -v feroxbuster >/dev/null 2>&1; then
+    if ! type -P feroxbuster >/dev/null 2>&1; then
         release_json=$(gh_curl \
             https://api.github.com/repos/epi052/feroxbuster/releases/latest)
 
@@ -259,10 +283,12 @@ feroxbuster() {
         tmpdir=$(mktemp -d)
         trap 'rm -rf "$tmpdir"' EXIT
 
-        curl -fL --retry 3 -o "$tmpdir/feroxbuster" "$url"
+        archive="$tmpdir/feroxbuster-archive"
+        curl -fL --http1.1 --connect-timeout 20 --retry 10 \
+            --retry-delay 3 --retry-all-errors -o "$archive" "$url"
         case "$asset" in
-        *.tar.gz) tar -xzf "$tmpdir/feroxbuster" -C "$tmpdir" ;;
-        *.zip) unzip -q "$tmpdir/feroxbuster" -d "$tmpdir" ;;
+        *.tar.gz) tar -xzf "$archive" -C "$tmpdir" ;;
+        *.zip) unzip -q "$archive" -d "$tmpdir" ;;
         esac
 
         ferox_binary=$(find "$tmpdir" -type f -name feroxbuster -print -quit)
@@ -274,31 +300,31 @@ feroxbuster() {
         install_bin "$ferox_binary"
     fi
 
-    feroxbuster --version
+    "$BIN_DIR/feroxbuster" --version
 }
 
 nxc() {
     if ! command -v uv >/dev/null 2>&1; then
         echo "uv isn't installed, skipping nxc/impacket..." >&2
-        exit 0
+        return 0
     fi
 
-    if ! command -v netexec >/dev/null 2>&1 && ! command -v nxc >/dev/null 2>&1; then
+    if ! type -P netexec >/dev/null 2>&1 && ! type -P nxc >/dev/null 2>&1; then
         temp=$(mktemp -d)
         trap 'rm -rf $temp' EXIT
 
         git clone https://github.com/Pennyw0rth/NetExec --depth=1 $temp/nxc
-        uv tool install $temp/nxc
+        uv --system-certs tool install $temp/nxc
     fi
 }
 
 impacket() {
     if ! command -v uv >/dev/null 2>&1; then
         echo "uv isn't installed, skipping nxc/impacket..." >&2
-        exit 0
+        return 0
     fi
 
-    if ! command -v secretsdump.py >/dev/null 2>&1; then
+    if ! type -P secretsdump.py >/dev/null 2>&1; then
         uv --system-certs tool install impacket
     fi
 }
@@ -316,7 +342,7 @@ seclists() {
 radare2() {
     if ! command -v uv >/dev/null 2>&1; then
         echo "uv isn't installed, skipping r2env/radare2..." >&2
-        exit 0
+        return 0
     fi
 
     if ! r2env --version >/dev/null 2>&1; then
@@ -331,10 +357,6 @@ radare2() {
     if [ ! -x "$HOME/.r2env/versions/radare2@git/bin/r2" ]; then
         r2env add radare2@git
     fi
-}
-
-ldap-utils() {
-    sudo apt-get update && sudo apt-get install -y ldap-utils
 }
 
 kubectl
