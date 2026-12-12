@@ -23,9 +23,20 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
+
+      - name: Enable KVM permissions
+        if: matrix.arch == 'amd64'
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          else
+            echo "KVM device not found; skipping."
+          fi
 
       - name: build base image (${{ matrix.arch }})
         env:
@@ -34,7 +45,7 @@ jobs:
           IMAGE_SIZE: 8G
           OUT: dist
           WORK: work
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x scripts/build-image.sh scripts/docker.sh
           ./scripts/docker.sh
@@ -46,26 +57,12 @@ jobs:
           IMAGE_SIZE: 16G
           OUT: dist
           WORK: work
-          SOURCE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
+          BASE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: ./scripts/docker.sh
 
       - name: fix artifact ownership
-        run: sudo chown -R "$USER":"$USER" dist work
-
-      - name: install cosign
-        uses: sigstore/cosign-installer@v3
-
-      - name: sign artifacts (keyless)
-        run: |
-          for type in base red; do
-            for ext in qcow2 img.zst; do
-              cosign sign-blob --yes "dist/image-$type-${{ matrix.arch }}.$ext" > "dist/image-$type-${{ matrix.arch }}.$ext.sig"
-            done
-          done
-
-      - name: stage per-arch checksums
-        run: cp dist/SHA256SUMS "dist/SHA256SUMS-${{ matrix.arch }}"
+        run: sudo chown -R "$USER":"$USER" dist
 
       - name: upload to r2
         env:
@@ -83,30 +80,4 @@ jobs:
             --exclude "*" \
             --include "image-*.qcow2" \
             --include "image-*.img.zst" \
-            --include "*.sig" \
-            --include "SHA256SUMS-*" \
             --cache-control "public, max-age=300"
-
-  checksums:
-    needs: build
-    environment: R2
-    runs-on: ubuntu-24.04
-    steps:
-      - name: merge checksums
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_ENDPOINT_URL: ${{ vars.AWS_ENDPOINT_URL || secrets.AWS_ENDPOINT_URL }}
-          BUCKET: ${{ vars.BUCKET_NAME || secrets.BUCKET_NAME }}
-        run: |
-          if ! aws --version 2>&1 | grep -q "aws-cli/2"; then
-            curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
-          fi
-          aws s3 cp "s3://${BUCKET}/SHA256SUMS-amd64" /tmp/SHA256SUMS-amd64
-          aws s3 cp "s3://${BUCKET}/SHA256SUMS-arm64" /tmp/SHA256SUMS-arm64
-          cat /tmp/SHA256SUMS-amd64 /tmp/SHA256SUMS-arm64 > /tmp/SHA256SUMS
-          aws s3 cp /tmp/SHA256SUMS "s3://${BUCKET}/SHA256SUMS" \
-            --cache-control "public, max-age=300"
-          aws s3 rm "s3://${BUCKET}/SHA256SUMS-amd64"
-          aws s3 rm "s3://${BUCKET}/SHA256SUMS-arm64"

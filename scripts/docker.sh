@@ -5,17 +5,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${ARCH:=arm64}"
 : "${RELEASE:=resolute}"
-: "${OUT:=dist-docker}"
-: "${WORK:=work-docker}"
-: "${IMAGE:=lima-templates-builder}"
-: "${BASE_IMAGE:=ubuntu:24.04}"
+: "${OUT:=dist}"
+: "${WORK:=work}"
+: "${DOCKER_IMAGE:=lima-templates-builder}"
 : "${SMP:=4}"
-: "${INSTALL_TOOLS:=1}"
 : "${TYPE:=base}"
 : "${IMAGE_SIZE:=8G}"
-: "${SOURCE_IMAGE:=}"
-: "${KEEP_RAW:=0}"
 : "${GITHUB_TOKEN:=}"
+: "${LIBGUESTFS_ENABLE_DEBUG:=1}"
 
 case "$ARCH" in
 amd64 | x86_64) ARCH=amd64 ;;
@@ -27,18 +24,14 @@ arm64 | aarch64) ARCH=arm64 ;;
 esac
 
 docker build \
-    --build-arg BASE_IMAGE="$BASE_IMAGE" \
     -f "$REPO_ROOT/docker/Dockerfile" \
-    -t "$IMAGE" \
+    -t "$DOCKER_IMAGE" \
     "$REPO_ROOT"
 
 docker run --rm \
     -e "ARCH=$ARCH" -e "RELEASE=$RELEASE" -e "OUT=$OUT" -e "WORK=$WORK" \
-    -e "SMP=$SMP" -e "INSTALL_TOOLS=$INSTALL_TOOLS" \
-    -e "TYPE=$TYPE" -e "IMAGE_SIZE=$IMAGE_SIZE" \
-    -e "SOURCE_IMAGE=$SOURCE_IMAGE" -e "KEEP_RAW=$KEEP_RAW" \
-    -e "GITHUB_TOKEN=$GITHUB_TOKEN" \
+    -e "SMP=$SMP" -e "TYPE=$TYPE" -e "IMAGE_SIZE=$IMAGE_SIZE" \
+    -e "GITHUB_TOKEN=$GITHUB_TOKEN" -e "LIBGUESTFS_ENABLE_DEBUG=$LIBGUESTFS_ENABLE_DEBUG" \
     -v "$REPO_ROOT:/workspace" \
-    -w /workspace \
-    "$IMAGE" \
+    "$DOCKER_IMAGE" \
     ./scripts/build-image.sh
