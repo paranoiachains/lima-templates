@@ -1,189 +1,35 @@
-# Base image tools and packages.
+[bootstrap.groups.keira]
+gid = 1000
 
-[tasks.install-base-tools]
-description = "install base image packages and tools"
-tools = {
-    go = "latest",
-    rust = "latest",
-    uv = "latest",
-    ripgrep = "latest",
-    fd = "latest",
-    starship = "latest",
-    tmux = "latest",
-    kubectl = "latest",
-    "github:neovim/neovim" = "nightly",
-}
-run = '''
-'''
+[bootstrap.users.keira]
+uid = 1000
+group = "keira"
+home = "/home/keira"
+shell = "/bin/zsh"
+comment = "Keira"
+create_home = true
 
-# Red image tools and packages.
-
-[tasks.install-red-tools]
-description = "Install red image packages and tools"
-tools = {
-    "github:epi052/feroxbuster" = "latest",
-    "pypi:impacket" = "latest",
-    "go:github.com/projectdiscovery/pdtm/cmd/pdtm" = "latest",
-}
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-export DEBIAN_FRONTEND=noninteractive
-sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends \
-    openjdk-21-jre freerdp-x11 openvpn ldap-utils libpcap-dev
-
-link_mise_bins() {
-    local dir file
-    local -a dirs
-    IFS=: read -r -a dirs <<<"$PATH"
-    for dir in "${dirs[@]}"; do
-        case "$dir" in
-        "$MISE_DATA_DIR"/*) ;;
-        *) continue ;;
-        esac
-        [[ -d "$dir" ]] || continue
-        for file in "$dir"/*; do
-            [[ -f "$file" && -x "$file" ]] || continue
-            sudo ln -sfn "$file" "/usr/local/bin/$(basename "$file")"
-        done
-    done
-}
-
-link_mise_bins
-'''
-depends_post = [
-    "pdtm-install-all",
-    "install-burpsuite",
-    "install-ffuf",
-    "install-netexec",
-    "install-radare2",
-    "install-seclists",
-]
+[bootstrap.repos.dotfiles]
+url = "https://github.com/paranoiachains/dotfiles.git"
 
 [tasks.pdtm-install-all]
-description = "Install all ProjectDiscovery tools"
 tools = { "go:github.com/projectdiscovery/pdtm/cmd/pdtm" = "latest" }
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-export PATH="$HOME/.pdtm/go/bin:$PATH"
-export SHELL="${SHELL:-/bin/bash}"
-
-pdtm -ia
-'''
+run = "bash tasks/pdtm-install-all.sh"
 
 [tasks.install-burpsuite]
-description = "Install the Burp Suite jar"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ -f /opt/burpsuite/burp.jar ]]; then
-    echo "burpsuite already installed"
-else
-    sudo install -d -m 0755 /opt/burpsuite
-    tmpdir=$(mktemp -d)
-    trap 'rm -rf "${tmpdir:-}"' EXIT
-
-    if [[ -f /opt/provision/burp.jar ]]; then
-        echo "using cached burpsuite jar from /opt/provision..."
-        jar=/opt/provision/burp.jar
-    else
-        echo "installing burpsuite jar..."
-        jar="$tmpdir/burp.jar"
-        curl -fL --http1.1 --connect-timeout 20 --retry 10 --retry-delay 3 \
-            --retry-all-errors -o "$jar" \
-            "https://portswigger.net/burp/releases/download?product=desktop&type=jar"
-    fi
-    sudo install -m 0644 "$jar" /opt/burpsuite/burp.jar
-fi
-
-tmpdir=$(mktemp -d)
-trap 'rm -rf "${tmpdir:-}"' EXIT
-cat >"$tmpdir/burpsuite" <<'WRAPPER'
-#!/bin/sh
-export _JAVA_AWT_WM_NONREPARENTING=1
-exec java -Dsun.java2d.uiScale=2 -jar /opt/burpsuite/burp.jar "$@"
-WRAPPER
-chmod 0755 "$tmpdir/burpsuite"
-sudo install -m 0755 "$tmpdir/burpsuite" /usr/local/bin/burpsuite
-echo "burpsuite installed!"
-'''
+run = "bash tasks/install-burpsuite.sh"
 
 [tasks.install-ffuf]
-description = "Build ffuf with the Firefox user agent"
 tools = { go = "latest" }
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-tempdir=$(mktemp -d)
-trap 'rm -rf "${tempdir:-}"' EXIT
-
-git clone --depth 1 https://github.com/ffuf/ffuf "$tempdir"
-sed -i 's#Fuzz Faster U Fool#Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0#g' \
-    "$tempdir/pkg/runner/simple.go"
-grep -q 'Mozilla/5.0' "$tempdir/pkg/runner/simple.go" || {
-    echo "ffuf UA patch failed" >&2
-    exit 1
-}
-
-( cd "$tempdir" && go build -o ffuf )
-sudo install -m 0755 "$tempdir/ffuf" /usr/local/bin/ffuf
-ffuf -V
-'''
+run = "bash tasks/install-ffuf.sh"
 
 [tasks.install-netexec]
-description = "Install NetExec with uv"
 tools = { uv = "latest" }
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-if ! command -v netexec >/dev/null 2>&1 && ! command -v nxc >/dev/null 2>&1; then
-    temp=$(mktemp -d)
-    trap 'rm -rf "${temp:-}"' EXIT
-    git clone https://github.com/Pennyw0rth/NetExec --depth=1 "$temp/nxc"
-    uv --system-certs tool install "$temp/nxc"
-fi
-
-for file in "$HOME/.local/bin"/*; do
-    [[ -e "$file" ]] || continue
-    sudo ln -sfn "$file" "/usr/local/bin/$(basename "$file")"
-done
-'''
+run = "bash tasks/install-netexec.sh"
 
 [tasks.install-radare2]
-description = "Install radare2 via r2env"
 tools = { uv = "latest" }
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-if ! command -v r2env >/dev/null 2>&1; then
-    uv --system-certs tool install --force --with wget r2env
-fi
-
-[ -d "$HOME/.r2env" ] || "$HOME/.local/bin/r2env" init
-if [ ! -x "$HOME/.r2env/versions/radare2@git/bin/r2" ]; then
-    "$HOME/.local/bin/r2env" add radare2@git
-fi
-
-sudo ln -sfn "$HOME/.r2env/versions/radare2@git/bin/r2" /usr/local/bin/r2
-sudo ln -sfn "$HOME/.local/bin/r2env" /usr/local/bin/r2env
-'''
+run = "bash tasks/install-radare2.sh"
 
 [tasks.install-seclists]
-description = "Clone SecLists into /opt/seclists"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ ! -d /opt/seclists/.git ]]; then
-    git clone --depth 1 https://github.com/danielmiessler/SecLists.git /opt/seclists
-fi
-sudo chmod -R a+rX /opt/seclists
-'''
+run = "bash tasks/install-seclists.sh"

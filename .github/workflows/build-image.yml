@@ -27,6 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: preflight
+        run: |
+          for f in scripts/*.sh tasks/*.sh; do
+            bash -n "$f"
+          done
+
       - name: Enable KVM permissions
         if: matrix.arch == 'amd64'
         run: |
@@ -58,7 +64,7 @@ jobs:
           OUT: dist
           WORK: work
           BASE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/docker.sh
 
       - name: fix artifact ownership
@@ -69,8 +75,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
-          AWS_ENDPOINT_URL: ${{ vars.AWS_ENDPOINT_URL || secrets.AWS_ENDPOINT_URL }}
-          BUCKET: ${{ vars.BUCKET_NAME || secrets.BUCKET_NAME }}
+          AWS_ENDPOINT_URL: ${{  secrets.AWS_ENDPOINT_URL }}
+          BUCKET: ${{ vars.BUCKET_NAME }}
         run: |
           if ! aws --version 2>&1 | grep -q "aws-cli/2"; then
             curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system

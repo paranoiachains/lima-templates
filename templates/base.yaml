@@ -2,7 +2,11 @@ vmType: vz
 disk: 25GiB
 upgradePackages: false
 user:
+  name: keira
+  uid: 1000
+  home: /home/keira
   shell: /bin/zsh
+  passwordlessSudo: true
 os: Linux
 propagateProxyEnv: false
 networks:
@@ -21,44 +25,8 @@ provision:
       #!/usr/bin/env bash
       set -eux -o pipefail
 
-      REPO='https://github.com/paranoiachains/dotfiles.git'
-
-      git clone "$REPO" "$HOME/dotfiles"
-      "$HOME/dotfiles/load.sh" pull
+      /opt/provision/dotfiles/load.sh pull
 
       mkdir -p $HOME/.go/bin
 
-      cat <<'EOF' > "$HOME/.config/go/env"
-      GOBIN=$HOME/.go/bin
-      EOF
-
-      cat <<'EOF' >> "$HOME/.config/zsh/exports.zsh"
-      . /opt/cargo/env
-      export PATH="$PATH:$HOME/.go/bin"
-      EOF
-
       rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
-# probes:
-#   - mode: readiness
-#     description: tools to be installed
-#     script: |
-#       #!/usr/bin/env bash
-#       set -euo pipefail
-#
-#       export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-#
-#       required_commands=(zsh go rg rustc uv nvim fd starship)
-#       missing_commands=()
-#
-#       for command_name in "${required_commands[@]}"; do
-#           if ! command -v "$command_name" >/dev/null 2>&1; then
-#               missing_commands+=("$command_name")
-#           fi
-#       done
-#
-#       if ((${#missing_commands[@]} > 0)); then
-#           printf 'tools not installed yet: %s\n' "${missing_commands[*]}" >&2
-#           exit 1
-#       fi
-#     hint: |
-#       required tools are not installed yet. See /var/log/cloud-init-output.log.

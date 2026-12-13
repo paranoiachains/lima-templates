@@ -1,0 +1,21 @@
+[tools]
+"github:epi052/feroxbuster" = "latest"
+"pypi:impacket" = "latest"
+"go:github.com/projectdiscovery/pdtm/cmd/pdtm" = "latest"
+
+[bootstrap.packages]
+"apt:openjdk-21-jre" = "latest"
+"apt:freerdp-x11" = "latest"
+"apt:openvpn" = "latest"
+"apt:ldap-utils" = "latest"
+"apt:libpcap-dev" = "latest"
+
+[bootstrap.hooks.post-tools]
+run = [
+    "mise run install-burpsuite",
+    "mise run install-ffuf",
+    "mise run install-netexec",
+    "mise run install-radare2",
+    "mise run install-seclists",
+    "mise run pdtm-install-all",
+]
