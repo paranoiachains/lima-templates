@@ -7,10 +7,9 @@ set -euo pipefail
 : "${TYPE:=base}"
 : "${OUT:=dist}"
 : "${WORK:=work}"
-: "${SMP:=4}"
 : "${GITHUB_TOKEN:=}"
 : "${BASE_IMAGE:=}"
-: "${LIBGUESTFS_ENABLE_DEBUG:=0}"
+: "${MISE_VERSION:=2026.12.7}"
 
 UBUNTU_BASE_IMAGE_URL="https://cloud-images.ubuntu.com/${RELEASE}/current"
 UBUNTU_BASE_IMAGE="${RELEASE}-server-cloudimg-${ARCH}.img"
@@ -18,124 +17,140 @@ UBUNTU_BASE_IMAGE="${RELEASE}-server-cloudimg-${ARCH}.img"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$REPO_ROOT/$OUT"
 WORK_DIR="$REPO_ROOT/$WORK"
-IMAGE_OUTPUT_QCOW2="$OUT_DIR/image-$TYPE-$ARCH.qcow2"
-IMAGE_OUTPUT_RAW="$OUT_DIR/image-$TYPE-$ARCH.img"
+IMAGE_QCOW2="$OUT_DIR/image-$TYPE-$ARCH.qcow2"
+IMAGE_ZST="$OUT_DIR/image-$TYPE-$ARCH.img.zst"
+RAW="$WORK_DIR/image-$TYPE-$ARCH.raw"
+MOUNT="$WORK_DIR/image-$TYPE-$ARCH.mnt"
+MISE_TARBALL="$WORK_DIR/mise.tar.gz"
 
-if [[ -n "$BASE_IMAGE" && "$BASE_IMAGE" != /* ]]; then
-	BASE_IMAGE="$REPO_ROOT/$BASE_IMAGE"
-fi
-OBJECT_IMAGE="${BASE_IMAGE:-$UBUNTU_BASE_IMAGE}"
-
-MISE_VERSION="2026.12.7"
 case "$ARCH" in
 amd64) MISE_ARCH=x64 ;;
 arm64) MISE_ARCH=arm64 ;;
 esac
-MISE_TARBALL="$WORK_DIR/mise.tar.gz"
-MISE_JOBS="${MISE_JOBS:-4}"
-BUILD_ENV_FILE="$WORK_DIR/build.env"
 
-BUILD_EPOCH="$(date +%s)"
-GITHUB_ENV_FILE=""
+if [[ -n "$BASE_IMAGE" && "$BASE_IMAGE" != /* ]]; then
+    BASE_IMAGE="$REPO_ROOT/$BASE_IMAGE"
+fi
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"
-if [[ ! -f "$MISE_TARBALL" ]]; then
-	echo "::group::download mise ${MISE_VERSION}"
-	curl -fL --progress-bar --retry 5 -o "$MISE_TARBALL" \
-		"https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${MISE_ARCH}.tar.gz"
-	echo "::endgroup::"
+
+LOOP=""
+cleanup() {
+    set +e
+    for dir in "$MOUNT/dev/pts" "$MOUNT/dev" "$MOUNT/sys" "$MOUNT/proc" "$MOUNT"; do
+        mountpoint -q "$dir" && umount -R "$dir"
+    done
+    [[ -n "$LOOP" ]] && losetup -d "$LOOP"
+}
+trap cleanup EXIT
+
+fetch() {
+    local url="$1" out="$2"
+    [[ -f "$out" ]] && return
+    echo "::group::download $(basename "$out")"
+    curl -fL --progress-bar --retry 5 -o "$out" "$url"
+    echo "::endgroup::"
+}
+
+pids=()
+fetch "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${MISE_ARCH}.tar.gz" "$MISE_TARBALL" &
+pids+=($!)
+
+if [[ -z "$BASE_IMAGE" ]]; then
+    fetch "$UBUNTU_BASE_IMAGE_URL/$UBUNTU_BASE_IMAGE" "$WORK_DIR/$UBUNTU_BASE_IMAGE" &
+    pids+=($!)
 fi
 
-printf 'IMAGE_TYPE=%q\nIMAGE_ARCH=%q\nIMAGE_COMMIT=%q\nIMAGE_BUILT_AT=%q\nMISE_JOBS=%q\n' \
-	"$TYPE" "$ARCH" \
-	"$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
-	"$(date -u +%FT%TZ)" "$MISE_JOBS" >"$BUILD_ENV_FILE"
-cd "$WORK_DIR"
-
-if [[ ! -n "$BASE_IMAGE" ]]; then
-	if [[ ! -f "$UBUNTU_BASE_IMAGE" ]]; then
-		echo "::group::download ${UBUNTU_BASE_IMAGE}"
-		curl -fL --progress-bar --retry 5 -o "$UBUNTU_BASE_IMAGE" \
-			"${UBUNTU_BASE_IMAGE_URL}/${UBUNTU_BASE_IMAGE}"
-	fi
-	ls -lah "$UBUNTU_BASE_IMAGE"
-	echo "::endgroup::"
-fi
-
-OBJECT_IMAGE_COPY="$WORK_DIR/image-$TYPE-$ARCH.qcow2"
-cp -f "$OBJECT_IMAGE" "$OBJECT_IMAGE_COPY"
-OBJECT_IMAGE="$OBJECT_IMAGE_COPY"
-
-echo "::group::resize image"
-qemu-img resize "$OBJECT_IMAGE" "$IMAGE_SIZE"
-echo "::endgroup::"
-
-ARGS=(
-	-a "$OBJECT_IMAGE"
-	--smp "$SMP"
-	--run-command 'growpart /dev/sda 1'
-	--run-command 'resize2fs /dev/sda1'
-)
-
-TASK_ARGS=(--mkdir "/opt/provision/tasks")
-for task in "$REPO_ROOT"/tasks/*.sh; do
-	TASK_ARGS+=(--copy-in "$task:/opt/provision/tasks/")
+for pid in "${pids[@]}"; do
+    wait "$pid"
 done
 
-TOKEN_ARGS=()
+OBJECT_IMAGE="${BASE_IMAGE:-$WORK_DIR/$UBUNTU_BASE_IMAGE}"
+COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+BUILT_AT="$(date -u +%FT%TZ)"
+
+echo "==> $TYPE $ARCH: creating $IMAGE_SIZE raw image"
+qemu-img convert -p -m 16 -O raw "$OBJECT_IMAGE" "$RAW"
+truncate -s "$IMAGE_SIZE" "$RAW"
+
+LOOP="$(losetup -Pf --show "$RAW")"
+
+echo "==> $TYPE $ARCH: growing partition on $LOOP"
+growpart "$LOOP" 1
+partx -u "$LOOP" 2>/dev/null || true
+
+PART="${LOOP}p1"
+rm -f "$PART"
+dev="$(cat "/sys/class/block/$(basename "$PART")/dev")"
+mknod "$PART" b "${dev%%:*}" "${dev##*:}"
+
+rc=0
+e2fsck -f -y "$PART" || rc=$?
+if ((rc > 2)); then
+    exit "$rc"
+fi
+resize2fs "$PART"
+
+mkdir -p "$MOUNT"
+mount "$PART" "$MOUNT"
+mount -t proc proc "$MOUNT/proc"
+mount -t sysfs sysfs "$MOUNT/sys"
+mount --bind /dev "$MOUNT/dev"
+mount --bind /dev/pts "$MOUNT/dev/pts"
+
+RESOLV_LINK=""
+RESOLV_BACKUP=""
+if [[ -L "$MOUNT/etc/resolv.conf" ]]; then
+    RESOLV_LINK="$(readlink "$MOUNT/etc/resolv.conf")"
+    rm -f "$MOUNT/etc/resolv.conf"
+elif [[ -f "$MOUNT/etc/resolv.conf" ]]; then
+    RESOLV_BACKUP="$WORK_DIR/resolv.conf.$TYPE-$ARCH"
+    cp "$MOUNT/etc/resolv.conf" "$RESOLV_BACKUP"
+    rm -f "$MOUNT/etc/resolv.conf"
+fi
+cp /etc/resolv.conf "$MOUNT/etc/resolv.conf"
+printf '#!/bin/sh\nexit 101\n' >"$MOUNT/usr/sbin/policy-rc.d"
+chmod 0755 "$MOUNT/usr/sbin/policy-rc.d"
+
+install -d "$MOUNT/opt/provision/tasks"
+cp "$REPO_ROOT/mise.toml" "$REPO_ROOT/mise.base.toml" "$REPO_ROOT/mise.red.toml" "$MOUNT/opt/provision/"
+cp "$REPO_ROOT/scripts/provision.sh" "$MOUNT/opt/provision/"
+cp "$MISE_TARBALL" "$MOUNT/opt/provision/"
+cp "$REPO_ROOT"/tasks/*.sh "$MOUNT/opt/provision/tasks/"
+
 if [[ -n "$GITHUB_TOKEN" ]]; then
-	GITHUB_ENV_FILE="$WORK_DIR/github-token.env"
-	printf 'export GITHUB_TOKEN=%q\n' "$GITHUB_TOKEN" >"$GITHUB_ENV_FILE"
-	chmod 600 "$GITHUB_ENV_FILE"
-	TOKEN_ARGS=(--copy-in "$GITHUB_ENV_FILE:/opt/provision/")
+    printf 'export GITHUB_TOKEN=%q\n' "$GITHUB_TOKEN" >"$MOUNT/opt/provision/github-token.env"
+    chmod 600 "$MOUNT/opt/provision/github-token.env"
 fi
 
-ARGS+=(
-	--mkdir "/opt/provision"
-	--mkdir "/opt/provision/tasks"
-	--copy-in "$REPO_ROOT/mise.toml:/opt/provision/"
-	--copy-in "$REPO_ROOT/mise.base.toml:/opt/provision/"
-	--copy-in "$REPO_ROOT/mise.red.toml:/opt/provision/"
-	--copy-in "$REPO_ROOT/scripts/provision.sh:/opt/provision/"
-	--copy-in "$MISE_TARBALL:/opt/provision/"
-	--copy-in "$BUILD_ENV_FILE:/opt/provision/"
-	"${TASK_ARGS[@]}"
-	"${TOKEN_ARGS[@]}"
-	--run-command "date -u -s @${BUILD_EPOCH}"
-	--run-command 'bash /opt/provision/provision.sh'
-	--run-command 'rm -f /opt/provision/github-token.env /opt/provision/burp.jar /opt/provision/proxy.pem /opt/provision/proxy.env /opt/provision/mise.tar.gz'
-)
+echo "==> $TYPE $ARCH: provisioning"
+chroot "$MOUNT" /usr/bin/env \
+    MISE_ENV="$TYPE" \
+    IMAGE_TYPE="$TYPE" \
+    IMAGE_ARCH="$ARCH" \
+    IMAGE_COMMIT="$COMMIT" \
+    IMAGE_BUILT_AT="$BUILT_AT" \
+    /bin/bash /opt/provision/provision.sh
 
-ARGS+=(
-	--run-command 'cloud-init clean --logs'
-	--truncate /etc/machine-id
-	--run-command 'rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*'
-	--run-command 'apt-get -y autoremove --purge && apt-get -y clean'
-	--run-command 'rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*'
-	--run-command 'rm -f /root/.bash_history /home/*/.bash_history /home/*/.ssh/known_hosts'
-)
-
-export XDG_RUNTIME_DIR="$(mktemp -d)"
-trap 'rm -rf "$XDG_RUNTIME_DIR"; [ -n "$GITHUB_ENV_FILE" ] && rm -f "$GITHUB_ENV_FILE"' EXIT
-
-echo "::group::run virt-customize"
-if [[ "$LIBGUESTFS_ENABLE_DEBUG" == 1 ]]; then
-	export LIBGUESTFS_DEBUG=1 LIBGUESTFS_TRACE=1
+rm -f "$MOUNT/etc/resolv.conf"
+if [[ -n "$RESOLV_LINK" ]]; then
+    ln -s "$RESOLV_LINK" "$MOUNT/etc/resolv.conf"
+elif [[ -n "$RESOLV_BACKUP" ]]; then
+    cp "$RESOLV_BACKUP" "$MOUNT/etc/resolv.conf"
+    rm -f "$RESOLV_BACKUP"
 fi
-virt-customize "${ARGS[@]}"
-echo "::endgroup::"
 
-echo "::group::convert images"
-qemu-img convert -p -W -O raw "$OBJECT_IMAGE" "$IMAGE_OUTPUT_RAW"
-qemu-img convert -p -W -c -O qcow2 "$OBJECT_IMAGE" "$IMAGE_OUTPUT_QCOW2"
-qemu-img resize "$IMAGE_OUTPUT_QCOW2" "$IMAGE_SIZE"
+cleanup
+trap - EXIT
 
-zstd -T0 -3 --long=27 -f "$IMAGE_OUTPUT_RAW" -o "$OUT_DIR/image-$TYPE-$ARCH.img.zst"
-echo "::endgroup::"
+echo "==> $TYPE $ARCH: compressing qcow2"
+qemu-img convert -p -m 16 -c -o compression_type=zstd -O qcow2 "$RAW" "$IMAGE_QCOW2"
+
+echo "==> $TYPE $ARCH: compressing raw"
+zstd -T0 -3 --long=27 -f "$RAW" -o "$IMAGE_ZST"
+rm -f "$RAW"
 
 echo "::group::result"
-qemu-img info "$IMAGE_OUTPUT_QCOW2" | grep -E 'file format|virtual size|disk size'
+qemu-img info "$IMAGE_QCOW2" | grep -E 'file format|virtual size|disk size'
 ls -lh "$OUT_DIR"
 echo "::endgroup::"
-
-rm -f "$IMAGE_OUTPUT_RAW"

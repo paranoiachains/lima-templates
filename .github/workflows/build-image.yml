@@ -9,6 +9,7 @@ concurrency:
 permissions:
   contents: read
   id-token: write
+  packages: write
 env:
   RELEASE: resolute
 jobs:
@@ -33,15 +34,18 @@ jobs:
             bash -n "$f"
           done
 
-      - name: Enable KVM permissions
-        if: matrix.arch == 'amd64'
+      - name: enable loop devices
+        run: sudo modprobe loop || true
+
+      - name: builder image
         run: |
-          if [ -e /dev/kvm ]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-          else
-            echo "KVM device not found; skipping."
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${repo}/builder:${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile') }}"
+          echo "DOCKER_IMAGE=$image" >>"$GITHUB_ENV"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if ! docker pull "$image"; then
+            docker build -f docker/Dockerfile -t "$image" .
+            docker push "$image"
           fi
 
       - name: build base image (${{ matrix.arch }})
@@ -52,9 +56,7 @@ jobs:
           OUT: dist
           WORK: work
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          chmod +x scripts/build-image.sh scripts/docker.sh
-          ./scripts/docker.sh
+        run: ./scripts/docker.sh
 
       - name: build red image (${{ matrix.arch }})
         env:
@@ -81,9 +83,14 @@ jobs:
           if ! aws --version 2>&1 | grep -q "aws-cli/2"; then
             curl -fsSL https://awscli.amazonaws.com/v2/install.sh | sudo bash -s -- --system
           fi
-          aws s3 cp dist/ "s3://${BUCKET}" \
-            --recursive \
-            --exclude "*" \
-            --include "image-*.qcow2" \
-            --include "image-*.img.zst" \
-            --cache-control "public, max-age=300"
+
+          pids=()
+          for file in dist/image-*.qcow2 dist/image-*.img.zst; do
+            [ -f "$file" ] || continue
+            aws s3 cp "$file" "s3://${BUCKET}/$(basename "$file")" \
+              --cache-control "public, max-age=300" &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
