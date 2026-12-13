@@ -1,4 +1,6 @@
 vmType: vz
+param:
+  internal_netplanOptional: "true"
 disk: 25GiB
 upgradePackages: false
 user:
