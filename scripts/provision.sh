@@ -49,7 +49,8 @@ JSON
 
 echo "==> $(stamp) cleaning"
 cloud-init clean --logs >/dev/null 2>&1 || true
-rm -f /etc/machine-id /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
+: >/etc/machine-id
+rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
 apt-get -y autoremove --purge >/dev/null
 apt-get -y clean >/dev/null
 rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
