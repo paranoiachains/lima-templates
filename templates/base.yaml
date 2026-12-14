@@ -25,10 +25,10 @@ provision:
   - mode: user
     script: |
       #!/usr/bin/env bash
-      set -eux -o pipefail
+      set -euxo pipefail
 
       /opt/provision/dotfiles/load.sh pull
 
-      mkdir -p $HOME/.go/bin
+      mkdir -p "$HOME/.go/bin"
 
-      rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
+      rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME"/.bash* "$HOME/.profile"

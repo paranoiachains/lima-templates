@@ -11,4 +11,11 @@ provision:
   - mode: user
     script: |
       #!/usr/bin/env bash
-      rm -f "$HOME/.zshrc" "$HOME/.zcompdump" "$HOME/.bash*" "$HOME/.profile"
+      set -euxo pipefail
+
+      exports="$HOME/.config/zsh/exports.zsh"
+      mkdir -p "${exports%/*}"
+      for path in '.local/bin' '.pdtm/go/bin' '.r2env/versions/radare2@git/bin'; do
+          grep -qF "$path" "$exports" 2>/dev/null ||
+              echo "export PATH=\"\$PATH:\$HOME/$path\"" >>"$exports"
+      done

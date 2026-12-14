@@ -20,10 +20,6 @@ fi
 if [[ -z "$PROXY_CA" && -f "$HOME/Documents/sl/proxy.pem" ]]; then
 	PROXY_CA="$HOME/Documents/sl/proxy.pem"
 fi
-CA_ARGS=()
-if [[ -n "$PROXY_CA" && -f "$PROXY_CA" ]]; then
-	CA_ARGS=(-v "$PROXY_CA:/opt/proxy.pem:ro")
-fi
 
 case "$ARCH" in
 amd64 | x86_64) ARCH=amd64 ;;
@@ -36,7 +32,9 @@ esac
 
 if [[ "$DOCKER_IMAGE" == ghcr.io/* ]]; then
 	if ! docker image inspect "$DOCKER_IMAGE" >/dev/null 2>&1; then
+		echo "::group::pull $DOCKER_IMAGE"
 		docker pull "$DOCKER_IMAGE"
+		echo "::endgroup::"
 	fi
 else
 	echo "::group::build docker image"
@@ -50,14 +48,18 @@ else
 	echo "::endgroup::"
 fi
 
-docker run --rm --privileged \
-	"${CA_ARGS[@]}" \
-	--env HTTP_PROXY --env HTTPS_PROXY --env ALL_PROXY --env NO_PROXY \
-	--env http_proxy --env https_proxy --env all_proxy --env no_proxy \
-	-e "ARCH=$ARCH" -e "RELEASE=$RELEASE" -e "OUT=$OUT" -e "WORK=$WORK" \
-	-e "TYPE=$TYPE" -e "IMAGE_SIZE=$IMAGE_SIZE" \
-	-e "GITHUB_TOKEN=$GITHUB_TOKEN" \
-	-e "BASE_IMAGE=$BASE_IMAGE" \
-	-v "$REPO_ROOT:/workspace" \
-	"$DOCKER_IMAGE" \
-	./scripts/build-image.sh
+RUN_ARGS=(--rm --privileged)
+if [[ -n "$PROXY_CA" && -f "$PROXY_CA" ]]; then
+	RUN_ARGS+=(-v "$PROXY_CA:/opt/proxy.pem:ro")
+fi
+RUN_ARGS+=(
+	--env HTTP_PROXY --env HTTPS_PROXY --env ALL_PROXY --env NO_PROXY
+	--env http_proxy --env https_proxy --env all_proxy --env no_proxy
+	-e "ARCH=$ARCH" -e "RELEASE=$RELEASE" -e "OUT=$OUT" -e "WORK=$WORK"
+	-e "TYPE=$TYPE" -e "IMAGE_SIZE=$IMAGE_SIZE"
+	-e "GITHUB_TOKEN=$GITHUB_TOKEN"
+	-e "BASE_IMAGE=$BASE_IMAGE"
+	-v "$REPO_ROOT:/workspace"
+)
+
+docker run "${RUN_ARGS[@]}" "$DOCKER_IMAGE" ./scripts/build-image.sh
