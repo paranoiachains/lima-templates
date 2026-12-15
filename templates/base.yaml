@@ -1,6 +1,3 @@
-vmType: vz
-param:
-  internal_netplanOptional: "true"
 disk: 25GiB
 upgradePackages: false
 user:
@@ -11,8 +8,6 @@ user:
   passwordlessSudo: true
 os: Linux
 propagateProxyEnv: false
-networks:
-  - vzNAT: true
 containerd:
   system: false
   user: false
