@@ -7,7 +7,6 @@ user:
   shell: /bin/zsh
   passwordlessSudo: true
 os: Linux
-propagateProxyEnv: false
 containerd:
   system: false
   user: false
