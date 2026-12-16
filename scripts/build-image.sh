@@ -3,7 +3,13 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 
-: "${ARCH:=arm64}"
+case "$(uname -m)" in
+	x86_64) HOST_ARCH="amd64" ;;
+	aarch64 | arm64) HOST_ARCH="arm64" ;;
+	*) HOST_ARCH="$(uname -m)" ;;
+esac
+
+: "${ARCH:=$HOST_ARCH}"
 : "${RELEASE:=resolute}"
 : "${IMAGE_SIZE:=8G}"
 : "${TYPE:=base}"
@@ -11,6 +17,11 @@ export DEBIAN_FRONTEND=noninteractive
 : "${WORK:=work}"
 : "${GITHUB_TOKEN:=}"
 : "${BASE_IMAGE:=}"
+
+if [[ "$ARCH" != "$HOST_ARCH" ]]; then
+	echo "ARCH=$ARCH does not match host architecture ($HOST_ARCH)" >&2
+	exit 1
+fi
 
 UBUNTU_BASE_IMAGE_URL="https://cloud-images.ubuntu.com/${RELEASE}/current"
 UBUNTU_BASE_IMAGE="${RELEASE}-server-cloudimg-${ARCH}.img"

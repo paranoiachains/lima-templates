@@ -41,7 +41,7 @@ jobs:
           TYPE: base
           IMAGE_SIZE: 8G
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: sudo -E ./scripts/build-image.sh
+        run: sudo env ARCH="$ARCH" RELEASE="$RELEASE" TYPE="$TYPE" IMAGE_SIZE="$IMAGE_SIZE" GITHUB_TOKEN="$GITHUB_TOKEN" ./scripts/build-image.sh
 
       - name: build red image (${{ matrix.arch }})
         env:
@@ -50,7 +50,7 @@ jobs:
           IMAGE_SIZE: 16G
           BASE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: sudo -E ./scripts/build-image.sh
+        run: sudo env ARCH="$ARCH" RELEASE="$RELEASE" TYPE="$TYPE" IMAGE_SIZE="$IMAGE_SIZE" BASE_IMAGE="$BASE_IMAGE" GITHUB_TOKEN="$GITHUB_TOKEN" ./scripts/build-image.sh
 
       - name: upload to r2
         env:
