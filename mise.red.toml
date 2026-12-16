@@ -12,10 +12,5 @@
 
 [bootstrap.hooks.post-tools]
 run = [
-    "mise run install-burpsuite",
-    "mise run install-ffuf",
-    "mise run install-netexec",
-    "mise run install-radare2",
-    "mise run install-seclists",
-    "mise run pdtm-install-all",
+  "mise run install-*",
 ]

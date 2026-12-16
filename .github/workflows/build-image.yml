@@ -8,7 +8,6 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
-  packages: write
 env:
   RELEASE: resolute
 jobs:
@@ -19,9 +18,9 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     steps:
@@ -36,40 +35,22 @@ jobs:
       - name: enable loop devices
         run: sudo modprobe loop || true
 
-      - name: builder image
-        run: |
-          repo="${GITHUB_REPOSITORY,,}"
-          image="ghcr.io/${repo}/builder:${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile') }}"
-          echo "DOCKER_IMAGE=$image" >>"$GITHUB_ENV"
-          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          if ! docker pull "$image"; then
-            docker build -f docker/Dockerfile -t "$image" .
-            docker push "$image"
-          fi
-
       - name: build base image (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
           TYPE: base
           IMAGE_SIZE: 8G
-          OUT: dist
-          WORK: work
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/docker.sh
+        run: sudo -E ./scripts/build-image.sh
 
       - name: build red image (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
           TYPE: red
           IMAGE_SIZE: 16G
-          OUT: dist
-          WORK: work
           BASE_IMAGE: dist/image-base-${{ matrix.arch }}.qcow2
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/docker.sh
-
-      - name: fix artifact ownership
-        run: sudo chown -R "$USER":"$USER" dist
+        run: sudo -E ./scripts/build-image.sh
 
       - name: upload to r2
         env:

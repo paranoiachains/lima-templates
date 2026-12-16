@@ -12,12 +12,15 @@ create_home = true
 [bootstrap.repos.dotfiles]
 url = "https://github.com/paranoiachains/dotfiles.git"
 
-[tasks.pdtm-install-all]
-tools = { "go:github.com/projectdiscovery/pdtm/cmd/pdtm" = "latest" }
-run = "bash tasks/pdtm-install-all.sh"
+[bootstrap.hooks.post-repos]
+run = ["mise run load-dotfiles"]
 
-[tasks.install-burpsuite]
-run = "bash tasks/install-burpsuite.sh"
+[tasks.load-dotfiles]
+run = "bash tasks/load-dotfiles.sh"
+
+[tasks.install-pdtm-all]
+tools = { "go:github.com/projectdiscovery/pdtm/cmd/pdtm" = "latest" }
+run = "bash tasks/install-pdtm-all.sh"
 
 [tasks.install-ffuf]
 tools = { go = "latest" }

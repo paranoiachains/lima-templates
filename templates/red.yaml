@@ -1,21 +1,20 @@
+param:
+  internal_netplanOptional: "true"
 disk: 50GiB
 memory: 8GiB
-base:
-  - github:paranoiachains/lima-templates/templates/base
+upgradePackages: false
+user:
+  name: keira
+  uid: 1000
+  home: /home/keira
+  shell: /bin/zsh
+  passwordlessSudo: true
+os: Linux
+containerd:
+  system: false
+  user: false
 images:
   - location: https://pub-cfd5bf88e8934aefa6a0a064c7e8dbd7.r2.dev/image-red-amd64.qcow2
     arch: "x86_64"
   - location: https://pub-cfd5bf88e8934aefa6a0a064c7e8dbd7.r2.dev/image-red-arm64.qcow2
     arch: "aarch64"
-provision:
-  - mode: user
-    script: |
-      #!/usr/bin/env bash
-      set -euxo pipefail
-
-      exports="$HOME/.config/zsh/exports.zsh"
-      mkdir -p "${exports%/*}"
-      for path in '.local/bin' '.pdtm/go/bin' '.r2env/versions/radare2@git/bin'; do
-          grep -qF "$path" "$exports" 2>/dev/null ||
-              echo "export PATH=\"\$PATH:\$HOME/$path\"" >>"$exports"
-      done

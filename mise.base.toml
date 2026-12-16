@@ -1,30 +1,30 @@
 [tools]
-go = "latest"
-rust = "latest"
-uv = "latest"
-ripgrep = "latest"
-fd = "latest"
-starship = "latest"
-tmux = "latest"
-kubectl = "latest"
-"github:neovim/neovim" = "nightly"
+go = { version = "latest", os = ["macos", "linux"] }
+rust = { version = "latest", os = ["macos", "linux"] }
+uv = { version = "latest", os = ["macos", "linux"] }
+ripgrep = { version = "latest", os = ["macos", "linux"] }
+fd = { version = "latest", os = ["macos", "linux"] }
+starship = { version = "latest", os = ["macos", "linux"] }
+tmux = { version = "latest", os = ["macos", "linux"] }
+kubectl = { version = "latest", os = ["macos", "linux"] }
+"github:neovim/neovim" = { version = "latest", os = ["macos", "linux"] }
 
 [bootstrap.packages]
-"apt:ca-certificates" = "latest"
-"apt:curl" = "latest"
-"apt:git" = "latest"
-"apt:zsh" = "latest"
-"apt:build-essential" = "latest"
-"apt:pkg-config" = "latest"
-"apt:cmake" = "latest"
-"apt:ninja-build" = "latest"
-"apt:python3-dev" = "latest"
-"apt:python3-venv" = "latest"
-"apt:libssl-dev" = "latest"
-"apt:libffi-dev" = "latest"
-"apt:zlib1g-dev" = "latest"
-"apt:zip" = "latest"
-"apt:unzip" = "latest"
-"apt:p7zip-full" = "latest"
-"apt:rsync" = "latest"
-"apt:libpcap-dev" = "latest"
+"apt:ca-certificates" = { version = "latest", os = ["linux"] }
+"apt:curl" = { version = "latest", os = ["linux"] }
+"apt:git" = { version = "latest", os = ["linux"] }
+"apt:zsh" = { version = "latest", os = ["linux"] }
+"apt:build-essential" = { version = "latest", os = ["linux"] }
+"apt:pkg-config" = { version = "latest", os = ["linux"] }
+"apt:cmake" = { version = "latest", os = ["linux"] }
+"apt:ninja-build" = { version = "latest", os = ["linux"] }
+"apt:python3-dev" = { version = "latest", os = ["linux"] }
+"apt:python3-venv" = { version = "latest", os = ["linux"] }
+"apt:libssl-dev" = { version = "latest", os = ["linux"] }
+"apt:libffi-dev" = { version = "latest", os = ["linux"] }
+"apt:zlib1g-dev" = { version = "latest", os = ["linux"] }
+"apt:zip" = { version = "latest", os = ["linux"] }
+"apt:unzip" = { version = "latest", os = ["linux"] }
+"apt:p7zip-full" = { version = "latest", os = ["linux"] }
+"apt:rsync" = { version = "latest", os = ["linux"] }
+"apt:libpcap-dev" = { version = "latest", os = ["linux"] }
