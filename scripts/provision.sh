@@ -12,6 +12,8 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "provisioning $IMAGE_TYPE ($IMAGE_ARCH, commit $IMAGE_COMMIT, $MISE_JOBS jobs)"
 
+chown -R root:root "$HOME/.local/opt/provision"
+
 if [ -f "$HOME/.local/opt/provision/github-token.env" ]; then
 	. "$HOME/.local/opt/provision/github-token.env"
 fi
